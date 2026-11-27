@@ -52,7 +52,11 @@ export function cardsFrom($, selector = ".b-content__inline_item") {
           path,
           title: clean(a.text()),
           poster: imageUrl(e.find("img").first().attr("src")),
-          meta: clean(e.find(".misc").text()),
+          meta: clean(
+            e.find(".misc").first().text() ||
+              e.find(".b-content__inline_item-link > div").first().text(),
+          ),
+          rating: score(e.find(".b-category-bestrating").first().text()),
           badge: clean(e.find(".info").text()),
           kind: path.split("/")[1],
         },
@@ -86,7 +90,12 @@ export function parsePage(html, path = "/") {
     }
   });
   const collections = [];
-  $('a[href*="/collections/"]').each((_, e) => {
+  const collectionSelector = /^\/collections\/(?:page\/\d+\/)?(?:\?|$)/.test(
+    path,
+  )
+    ? '.b-content__collections_item a[href*="/collections/"]'
+    : 'a[href*="/collections/"]';
+  $(collectionSelector).each((_, e) => {
     const a = $(e),
       title = clean(a.text());
     let p;
@@ -103,7 +112,10 @@ export function parsePage(html, path = "/") {
       collections.push({
         title,
         path: p,
-        poster: imageUrl(a.find("img").attr("src")),
+        poster: imageUrl(
+          a.find("img").attr("src") ||
+            a.closest(".b-content__collections_item").find("img").attr("src"),
+        ),
       });
   });
   const updates = [];
@@ -127,7 +139,83 @@ export function parsePage(html, path = "/") {
     next,
     collections,
     updates,
+    navigation: navigationFrom($),
   };
+}
+function score(value) {
+  const number = Number(
+    String(value || "")
+      .replace(/[^\d.,]/g, "")
+      .replace(",", "."),
+  );
+  return number > 0 && number <= 10 ? number : null;
+}
+
+function navigationFrom($) {
+  const navigation = [];
+  $("#topnav-menu > li").each((_, el) => {
+    const item = $(el),
+      kind = item.children("a").first().attr("href")?.split("/")[1];
+    if (!["films", "series", "cartoons", "animation"].includes(kind)) return;
+    const links = (selector) => {
+      const entries = new Map();
+      item.find(selector).each((_, e) => {
+        const a = $(e);
+        try {
+          const path = sourcePath(a.attr("href")),
+            title = clean(a.text() || a.attr("title"));
+          if (title) entries.set(path, { path, title });
+        } catch {
+          /* Skip external menu links. */
+        }
+      });
+      return [...entries.values()];
+    };
+    navigation.push({
+      kind,
+      genres: links(".left a"),
+      studios: links('.right a[href*="/collections/"]'),
+      years: item
+        .find(".select-year option")
+        .toArray()
+        .map((e) => Number($(e).attr("value")))
+        .filter((y) => y >= 1890 && y <= 2100),
+    });
+  });
+  return navigation;
+}
+
+function partsFrom($, currentPath) {
+  return $(".b-post__partcontent_item")
+    .toArray()
+    .flatMap((el) => {
+      const row = $(el),
+        current = row.hasClass("current");
+      try {
+        const path = sourcePath(
+          current
+            ? currentPath
+            : row.attr("data-url") || row.find("a").attr("href"),
+        );
+        const id = path.match(/\/(\d+)-/)?.[1],
+          title = clean(row.find(".td.title").text());
+        return id && title
+          ? [
+              {
+                id,
+                path,
+                title,
+                current,
+                year: clean(row.find(".td.year").text()),
+                rating: score(row.find(".td.rating").text()),
+                kind: path.split("/")[1],
+              },
+            ]
+          : [];
+      } catch {
+        return [];
+      }
+    });
 }
 // Parse only JSON literals from the player initializer; never execute upstream JavaScript.
 export function playerInfo(html) {
@@ -282,6 +370,22 @@ export function parseDetail(html, path) {
     original: clean($(".b-post__origtitle").text()),
     poster: imageUrl($(".b-sidecover img").attr("src")),
     description: clean($(".b-post__description_text").text()),
+    ratings: [
+      ...$(".b-post__info_rates")
+        .toArray()
+        .map((el) => ({
+          label: clean($(el).find("a").first().text()),
+          value: score($(el).find(".bold").text()),
+          votes: clean($(el).find("i").text()).replace(/[()]/g, ""),
+        })),
+      {
+        label: "Rezka",
+        value: score($('.b-post__rating [itemprop="average"]').first().text()),
+        votes: clean($('.b-post__rating [itemprop="votes"]').first().text()),
+      },
+    ].filter((r) => r.label && r.value),
+    partsTitle: clean($(".b-post__franchise_link_title").first().text()),
+    parts: partsFrom($, path),
     metadata,
     translators: $(".b-translator__item[data-translator_id]")
       .toArray()

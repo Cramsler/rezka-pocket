@@ -26,6 +26,8 @@ import { snapshot, below } from "./snapshot";
 import { read, write, compact, historyKey } from "./storage";
 import { selectStream, selectTranslator } from "./playback";
 import { libraryKey, readLibrary, mergeHistory } from "./library";
+import { catalogPath, emptyFilters } from "./catalog";
+import { FeaturedSlider, CatalogFilters } from "./Discovery";
 import "./style.css";
 
 const kinds = [
@@ -89,6 +91,13 @@ function App({ session, setSession }) {
     [query, setQuery] = useState(""),
     [search, setSearch] = useState(""),
     [collection, setCollection] = useState(null),
+    [section, setSection] = useState(""),
+    [filters, setFilters] = useState(emptyFilters),
+    [filtersOpen, setFiltersOpen] = useState(false),
+    [searchMode, setSearchMode] = useState("name"),
+    [discovery, setDiscovery] = useState(() =>
+      read(libraryKey(scope, "discovery"), null),
+    ),
     [data, setData] = useState(null),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
@@ -198,6 +207,26 @@ function App({ session, setSession }) {
     }
   }, [toast]);
   useEffect(() => {
+    if (preview) {
+      setDiscovery({ featured: snapshot, popular: snapshot, navigation: [] });
+      return;
+    }
+    if (!session?.authenticated) return;
+    const controller = new AbortController();
+    api("discover", null, controller.signal)
+      .then((d) => {
+        setDiscovery(d);
+        write(libraryKey(scope, "discovery"), d);
+      })
+      .catch((e) => {
+        if (e.name !== "AbortError")
+          setToast(
+            "Не удалось загрузить витрину и фильтры. Обнови страницу, чтобы повторить.",
+          );
+      });
+    return () => controller.abort();
+  }, [session?.authenticated, preview]);
+  useEffect(() => {
     if (!session?.authenticated && !preview) return;
     if (["saved", "history", "profile"].includes(tab)) return;
     const controller = new AbortController();
@@ -221,11 +250,16 @@ function App({ session, setSession }) {
       setLoading(false);
       return;
     }
-    let path =
-      collection?.path ||
-      (tab === "search" && search
-        ? "/search/?do=search&subaction=search&q=" + encodeURIComponent(search)
-        : `/${kind ? kind + "/" : ""}?filter=${sort}`);
+    const path = catalogPath({
+      tab,
+      search,
+      mode: searchMode,
+      kind,
+      sort,
+      section,
+      filters,
+      collection,
+    });
     api("catalog?path=" + encodeURIComponent(path), null, controller.signal)
       .then((d) => {
         setData(d);
@@ -251,6 +285,9 @@ function App({ session, setSession }) {
     sort,
     search,
     collection,
+    filters,
+    section,
+    searchMode,
     retry,
   ]);
   useEffect(() => {
@@ -333,6 +370,10 @@ function App({ session, setSession }) {
   function navigate(t) {
     setTab(t);
     setCollection(null);
+    if (t === "home" || t === "search") {
+      setSection("");
+      setFilters(emptyFilters);
+    }
     setError("");
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -344,6 +385,12 @@ function App({ session, setSession }) {
       setData((prev) => ({
         ...d,
         featured: prev.featured,
+        collections: [
+          ...(prev.collections || []),
+          ...(d.collections || []).filter(
+            (c) => !prev.collections?.some((p) => p.path === c.path),
+          ),
+        ],
         items: [
           ...prev.items,
           ...d.items.filter((x) => !prev.items.some((y) => y.id === x.id)),
@@ -573,25 +620,53 @@ function App({ session, setSession }) {
                 <section className="search-section">
                   <p className="eyebrow">НАЙДИ СВОЮ ИСТОРИЮ</p>
                   <h1>Что посмотрим?</h1>
-                  <div className="search-input">
-                    <Search size={21} />
-                    <input
-                      autoFocus
-                      aria-label="Поиск фильмов и сериалов"
-                      placeholder="Название фильма или сериала"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                    {query && (
-                      <button
-                        className="icon-button"
-                        onClick={() => setQuery("")}
-                        aria-label="Очистить поиск"
-                      >
-                        <X size={18} />
-                      </button>
-                    )}
+                  <div
+                    className="segmented search-modes"
+                    role="group"
+                    aria-label="Способ поиска"
+                  >
+                    <button
+                      aria-pressed={searchMode === "name"}
+                      onClick={() => {
+                        setSearchMode("name");
+                        setCollection(null);
+                        setSection("");
+                      }}
+                    >
+                      По названию
+                    </button>
+                    <button
+                      aria-pressed={searchMode === "browse"}
+                      onClick={() => {
+                        setSearchMode("browse");
+                        setFiltersOpen(true);
+                        setCollection(null);
+                      }}
+                    >
+                      Подбор по параметрам
+                    </button>
                   </div>
+                  {searchMode === "name" && (
+                    <div className="search-input">
+                      <Search size={21} />
+                      <input
+                        autoFocus
+                        aria-label="Поиск фильмов и сериалов"
+                        placeholder="Название фильма или сериала"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                      {query && (
+                        <button
+                          className="icon-button"
+                          onClick={() => setQuery("")}
+                          aria-label="Очистить поиск"
+                        >
+                          <X size={18} />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               ) : null}
               {tab === "home" && !collection && (
@@ -600,34 +675,20 @@ function App({ session, setSession }) {
                     <span className="eyebrow">КИНО ДЛЯ ТВОЕГО ВЕЧЕРА</span>
                     <span className="quiet-label">Твой личный кинотеатр</span>
                   </div>
-                  {!data && loading ? (
+                  {!discovery && loading ? (
                     <Skeleton />
-                  ) : data?.featured?.length ? (
-                    <Hero
-                      item={
-                        data.featured.find((c) => c.kind === "series") ||
-                        data.featured[0]
-                      }
-                      open={open}
-                      saved={favorites.some(
-                        (c) =>
-                          c.id ===
-                          (
-                            data.featured.find((c) => c.kind === "series") ||
-                            data.featured[0]
-                          ).id,
-                      )}
-                      favorite={favorite}
-                    />
                   ) : (
-                    <div className="intro">
-                      <h1>
-                        Хороший вечер
-                        <br />
-                        начинается с кино.
-                      </h1>
-                      <p>Найди свою следующую историю.</p>
-                    </div>
+                    <FeaturedSlider
+                      discovery={discovery}
+                      renderItem={(item) => (
+                        <Hero
+                          item={item}
+                          open={open}
+                          saved={favorites.some((c) => c.id === item.id)}
+                          favorite={favorite}
+                        />
+                      )}
+                    />
                   )}
                   {history.length > 0 && (
                     <section className="section">
@@ -672,28 +733,6 @@ function App({ session, setSession }) {
                       </div>
                     </section>
                   )}
-                  {!!data?.featured?.length && (
-                    <section className="section">
-                      <div className="section-title">
-                        <h2>
-                          В центре внимания
-                          <span className="accent-dot" />
-                        </h2>
-                        <span className="quiet-label">Новинки Rezka</span>
-                      </div>
-                      <div className="rail">
-                        {data.featured.map((c) => (
-                          <Card
-                            key={c.id}
-                            item={c}
-                            open={open}
-                            saved={favorites.some((f) => f.id === c.id)}
-                            favorite={favorite}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  )}
                 </>
               )}
               {collection && (
@@ -710,7 +749,12 @@ function App({ session, setSession }) {
                     <p className="eyebrow">ВЫБИРАЙ ПОД НАСТРОЕНИЕ</p>
                     <h2>
                       {collection?.title ||
-                        (tab === "search" && search
+                        {
+                          new: "Новинки",
+                          announce: "Скоро на экранах",
+                          collections: "Подборки",
+                        }[section] ||
+                        (tab === "search" && searchMode === "name" && search
                           ? `Результаты поиска`
                           : "Что посмотреть")}
                     </h2>
@@ -720,7 +764,12 @@ function App({ session, setSession }) {
                     <select
                       aria-label="Сортировка"
                       value={sort}
-                      disabled={preview || (tab === "search" && !!search)}
+                      disabled={
+                        preview ||
+                        !!filters.rating ||
+                        !!filters.year ||
+                        (tab === "search" && searchMode === "name" && !!search)
+                      }
                       onChange={(e) => setSort(e.target.value)}
                     >
                       {sorts.map(([v, t]) => (
@@ -731,20 +780,69 @@ function App({ session, setSession }) {
                     </select>
                   </label>
                 </div>
-                <div className="chips" role="group" aria-label="Тип контента">
-                  {kinds.map(([v, t]) => (
-                    <button
-                      key={v}
-                      className={kind === v ? "chip active" : "chip"}
-                      onClick={() => {
-                        setKind(v);
-                        setCollection(null);
-                      }}
+                {(tab !== "search" || searchMode === "browse") && (
+                  <>
+                    <div
+                      className="chips catalog-sections"
+                      role="group"
+                      aria-label="Раздел каталога"
                     >
-                      {t}
-                    </button>
-                  ))}
-                </div>
+                      {[
+                        ["", "Каталог"],
+                        ["new", "Новинки"],
+                        ["announce", "Анонсы"],
+                        ["collections", "Подборки"],
+                      ].map(([value, title]) => (
+                        <button
+                          key={value}
+                          className={
+                            section === value && !collection
+                              ? "chip active"
+                              : "chip"
+                          }
+                          onClick={() => {
+                            setSection(value);
+                            setCollection(null);
+                            setFilters(emptyFilters);
+                            setKind("");
+                          }}
+                        >
+                          {title}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {section !== "collections" && (
+                  <div className="chips" role="group" aria-label="Тип контента">
+                    {kinds.map(([v, t]) => (
+                      <button
+                        key={v}
+                        className={kind === v ? "chip active" : "chip"}
+                        onClick={() => {
+                          setKind(v);
+                          setCollection(null);
+                          setFilters(emptyFilters);
+                        }}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!section &&
+                  !collection &&
+                  (tab !== "search" || searchMode === "browse") && (
+                    <CatalogFilters
+                      navigation={discovery?.navigation}
+                      kind={kind}
+                      filters={filters}
+                      onChange={setFilters}
+                      expanded={filtersOpen}
+                      onToggle={() => setFiltersOpen((x) => !x)}
+                      disabled={preview || !discovery?.navigation?.length}
+                    />
+                  )}
                 {error && (
                   <div className="error-box" role="alert">
                     {error}
@@ -755,12 +853,28 @@ function App({ session, setSession }) {
                 )}
                 {loading && !data ? (
                   <Skeleton />
+                ) : section === "collections" && !collection ? (
+                  <div className="collection-grid">
+                    {data?.collections?.map((c) => (
+                      <button
+                        key={c.path}
+                        className="collection-tile"
+                        onClick={() => {
+                          setCollection(c);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                      >
+                        {c.poster && (
+                          <img src={c.poster} alt="" loading="lazy" />
+                        )}
+                        <strong>{c.title}</strong>
+                      </button>
+                    ))}
+                  </div>
                 ) : data?.items?.length ? (
                   <div className="grid">
                     {data.items
-                      .filter(
-                        (c) => tab !== "search" || !kind || c.kind === kind,
-                      )
+                      .filter((c) => !kind || c.kind === kind)
                       .map((c) => (
                         <Card
                           key={c.id}
@@ -794,30 +908,6 @@ function App({ session, setSession }) {
                   </button>
                 )}
               </section>
-              {!!data?.collections?.length && (
-                <section className="section">
-                  <div className="section-title">
-                    <h2>Подборки для тебя</h2>
-                    <Compass size={21} />
-                  </div>
-                  <div className="collection-grid">
-                    {data.collections.slice(0, 12).map((c, i) => (
-                      <button
-                        key={c.path}
-                        style={{ "--hue": `${165 + i * 25}` }}
-                        onClick={() => {
-                          setCollection(c);
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }}
-                      >
-                        <Film size={25} />
-                        <strong>{c.title}</strong>
-                        <span>Открыть подборку</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
               {!!data?.updates?.length && (
                 <section className="section">
                   <h2>Свежие серии</h2>
@@ -1002,6 +1092,11 @@ function Card({ item, open, favorite, saved, progress }) {
                 ? "МУЛЬТФИЛЬМ"
                 : "ФИЛЬМ"}
         </span>
+        {item.rating && (
+          <span className="card-rating" title="Рейтинг Rezka">
+            ★ {item.rating}
+          </span>
+        )}
         <button
           className={"save-button " + (saved ? "saved" : "")}
           onClick={() => favorite(item)}
@@ -1304,6 +1399,20 @@ function Detail({
                 <h1>{item.title}</h1>
                 <p className="muted">{item.original}</p>
                 <span className="detail-meta">{item.meta}</span>
+                {!!item.ratings?.length && (
+                  <div className="detail-ratings" aria-label="Рейтинги">
+                    {item.ratings.map((r) => (
+                      <div
+                        className="rating-pill"
+                        key={r.label}
+                        title={r.votes ? `${r.votes} голосов` : undefined}
+                      >
+                        <strong>{r.value}</strong>
+                        <span>{r.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
             {availableStreams.length > 0 && (
@@ -1466,16 +1575,53 @@ function Detail({
                 </div>
               </section>
             )}
+            {!!item.parts?.length && (
+              <section
+                className="franchise section"
+                aria-label="Связанные произведения"
+              >
+                <div className="section-title">
+                  <h2>{item.partsTitle || "Все части"}</h2>
+                  <span className="quiet-label">{item.parts.length}</span>
+                </div>
+                <div className="franchise-list">
+                  {item.parts.map((part) => (
+                    <button
+                      key={part.id}
+                      className={
+                        part.current
+                          ? "franchise-part current"
+                          : "franchise-part"
+                      }
+                      aria-current={part.current ? "true" : undefined}
+                      disabled={part.current}
+                      onClick={() => open(part)}
+                    >
+                      <span className="part-title">
+                        {part.title}
+                        {part.current && <small>Сейчас открыто</small>}
+                      </span>
+                      <span className="part-year">{part.year}</span>
+                      {part.rating && (
+                        <strong className="part-rating">{part.rating}</strong>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
             <section className="about">
               <h2>Об истории</h2>
               <p>{item.description || "Описание пока недоступно."}</p>
               <dl>
-                {item.metadata.map((m) => (
-                  <div key={m.label}>
-                    <dt>{m.label}</dt>
-                    <dd>{m.value}</dd>
-                  </div>
-                ))}
+                {item.metadata
+                  .filter((m) => m.label !== "Рейтинги")
+                  .map((m) => (
+                    <div key={m.label}>
+                      <dt>{m.label}</dt>
+                      <dd>{m.value}</dd>
+                    </div>
+                  ))}
               </dl>
               <a
                 className="source-link"

@@ -49,6 +49,7 @@ test("anonymous session and account routes have no private response cache", asyn
   assert.deepEqual(await r.json(), { authenticated: false });
   for (const route of [
     "/api/history",
+    "/api/discover",
     "/api/catalog",
     "/api/detail?path=/series/drama/92793-glubina-2026.html",
   ]) {

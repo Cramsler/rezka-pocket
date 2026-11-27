@@ -11,7 +11,9 @@ import {
   episodesFrom,
   sourceMessage,
   parseHistory,
+  cardsFrom,
 } from "./parse.mjs";
+import { load } from "cheerio";
 import { accountIdentity } from "./account.mjs";
 
 const app = express(),
@@ -215,6 +217,33 @@ app.get("/api/history", async (req, res) => {
       "Не удалось прочитать раздел «Досмотреть» на Rezka. Попробуй позже.",
     );
   res.json({ items: result.items });
+});
+
+app.get("/api/discover", async (req, res) => {
+  const jar = await authenticated(req);
+  const page = parsePage(await upstream("/", jar));
+  if (page.loginRequired) throw fail("Сессия Rezka истекла. Войди снова.", 401);
+  if (!page.featured.length) {
+    try {
+      page.featured = cardsFrom(
+        load(
+          await upstream("/engine/ajax/get_newest_slider_content.php", jar, {
+            id: "0",
+          }),
+        ),
+      );
+    } catch {
+      /* Navigation remains available if the source slider fails. */
+    }
+  }
+  let popular = [];
+  try {
+    popular = parsePage(await upstream("/?filter=popular", jar)).items;
+  } catch {
+    /* Keep new releases available if the popular catalog fails. */
+  }
+  await saveJar(req, jar);
+  res.json({ featured: page.featured, popular, navigation: page.navigation });
 });
 
 app.get("/api/catalog", async (req, res) => {
