@@ -260,6 +260,7 @@ function App({ session, setSession }) {
       filters,
       collection,
     });
+    setData(null);
     api("catalog?path=" + encodeURIComponent(path), null, controller.signal)
       .then((d) => {
         setData(d);
@@ -740,7 +741,10 @@ function App({ session, setSession }) {
                   className="text-button back-collection"
                   onClick={() => setCollection(null)}
                 >
-                  <ChevronLeft size={18} /> Все фильмы и сериалы
+                  <ChevronLeft size={18} />{" "}
+                  {section === "collections"
+                    ? "Все подборки"
+                    : "Все фильмы и сериалы"}
                 </button>
               )}
               <section className="section catalog">
@@ -759,26 +763,33 @@ function App({ session, setSession }) {
                           : "Что посмотреть")}
                     </h2>
                   </div>
-                  <label className="sort">
-                    <SlidersHorizontal size={16} />
-                    <select
-                      aria-label="Сортировка"
-                      value={sort}
-                      disabled={
-                        preview ||
-                        !!filters.rating ||
-                        !!filters.year ||
-                        (tab === "search" && searchMode === "name" && !!search)
-                      }
-                      onChange={(e) => setSort(e.target.value)}
-                    >
-                      {sorts.map(([v, t]) => (
-                        <option key={v} value={v}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {!(section === "collections" && !collection) && (
+                    <label className="sort">
+                      <SlidersHorizontal size={16} />
+                      <select
+                        aria-label="Сортировка"
+                        value={sort}
+                        disabled={
+                          preview ||
+                          !!filters.rating ||
+                          !!filters.year ||
+                          (tab === "search" &&
+                            searchMode === "name" &&
+                            !!search)
+                        }
+                        onChange={(e) => setSort(e.target.value)}
+                      >
+                        {(filters.rating || filters.year
+                          ? [[sort, "По рейтингу Rezka"]]
+                          : sorts
+                        ).map(([v, t]) => (
+                          <option key={v} value={v}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 </div>
                 {(tab !== "search" || searchMode === "browse") && (
                   <>
@@ -837,7 +848,11 @@ function App({ session, setSession }) {
                       navigation={discovery?.navigation}
                       kind={kind}
                       filters={filters}
-                      onChange={setFilters}
+                      onChange={(next) => {
+                        if (!kind && Object.values(next).some(Boolean))
+                          setKind("films");
+                        setFilters(next);
+                      }}
                       expanded={filtersOpen}
                       onToggle={() => setFiltersOpen((x) => !x)}
                       disabled={preview || !discovery?.navigation?.length}
@@ -1136,16 +1151,20 @@ function Hero({ item, open, favorite, saved }) {
           <span /> ВЫБОР ДЛЯ ВЕЧЕРА
         </span>
         <div className="hero-info">
-          <span>{item.kind === "series" ? "Сериал" : "Фильм"}</span>
+          <span>
+            {{
+              films: "Фильм",
+              series: "Сериал",
+              cartoons: "Мультфильм",
+              animation: "Аниме",
+            }[item.kind] || "Кино"}
+          </span>
           <i /> <span>{item.meta?.split(",")[0]}</span>
           <i />
           <span>{item.meta?.split(",").at(-1)?.trim()}</span>
         </div>
         <h1>{item.title}</h1>
-        <p>
-          Погрузись в новую историю.
-          <br />В своём ритме, на своём экране.
-        </p>
+        <p>{item.badge || item.meta}</p>
         <div className="hero-buttons">
           <button className="primary" onClick={() => open(item)}>
             <Play size={18} fill="currentColor" /> Смотреть
@@ -1394,7 +1413,12 @@ function Detail({
               <img src={item.poster} alt="" />
               <div>
                 <span className="eyebrow">
-                  {item.kind === "series" ? "СЕРИАЛ" : "КИНО"}
+                  {{
+                    films: "Фильм",
+                    series: "Сериал",
+                    cartoons: "Мультфильм",
+                    animation: "Аниме",
+                  }[item.kind]?.toUpperCase() || "КИНО"}
                 </span>
                 <h1>{item.title}</h1>
                 <p className="muted">{item.original}</p>

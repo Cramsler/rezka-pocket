@@ -111,6 +111,6 @@ test("catalog parameters use original source routes across name search, genres, 
       ...options,
       collection: { path: "/collections/4768-filmy-xyz-films/" },
     }),
-    "/collections/4768-filmy-xyz-films/",
+    "/collections/4768-filmy-xyz-films/?filter=last",
   );
 });

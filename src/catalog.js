@@ -10,7 +10,11 @@ export function catalogPath({
   filters,
   collection,
 }) {
-  if (collection) return collection.path;
+  if (collection) {
+    const url = new URL(collection.path, "https://rezka.fi");
+    url.searchParams.set("filter", sort);
+    return url.pathname + url.search;
+  }
   if (tab === "search" && mode === "name" && search)
     return (
       "/search/?do=search&subaction=search&q=" + encodeURIComponent(search)
