@@ -177,7 +177,14 @@ export function streamsFrom(value) {
       .split(/\s+or\s+/)
       .map((s) => s.trim().replace(/,+$/, ""))
       .filter((s) => /^https:\/\//.test(s));
-    const quality = clean(load(m[1], null, false).text());
+    let label = m[1];
+    // AJAX responses may escape the premium markup more than once.
+    for (let pass = 0; pass < 4; pass++) {
+      const text = load(label, null, false).text();
+      if (text === label) break;
+      label = text;
+    }
+    const quality = clean(label);
     if (urls.length && quality) out.push({ quality, urls });
   }
   return out;

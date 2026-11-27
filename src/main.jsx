@@ -1193,7 +1193,7 @@ function Detail({
                         write("quality", s.quality);
                       }}
                     >
-                      {s.quality}
+                      {s.quality.replace(/<[^>]*>/g, "").trim()}
                     </button>
                   ))}
                 </div>

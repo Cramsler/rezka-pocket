@@ -89,6 +89,21 @@ test("premium quality labels are plain text without embedded HTML", () => {
   assert.equal(streams[1].urls[0], "https://cdn.test/ultra.m3u8");
 });
 
+test("HTML-escaped premium labels also display as plain quality names", () => {
+  const raw =
+    '<span class="pjs-prem-quality">1080p Ultra<img src="https://static.hdrezka.ac/prem-icon.svg" alt=""></span>';
+  const escape = (value) =>
+    value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  for (const label of [escape(raw), escape(escape(raw))]) {
+    const streams = streamsFrom(`[${label}]https://cdn.test/ultra.m3u8`);
+    assert.equal(streams[0].quality, "1080p Ultra");
+  }
+});
+
 test("episodes retain season identity and reject invalid entries", () => {
   assert.deepEqual(
     episodesFrom(episode(1, 1) + episode(2, 1) + episode("oops", 1)),
