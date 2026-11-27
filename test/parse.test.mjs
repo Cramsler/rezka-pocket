@@ -78,6 +78,17 @@ test("supports HLS and MP4 qualities and alternate hosts", () => {
   assert.deepEqual(streamsFrom("[720p]javascript:alert(1)"), []);
   assert.deepEqual(streamsFrom(null), []);
 });
+test("premium quality labels are plain text without embedded HTML", () => {
+  const streams = streamsFrom(
+    '[1080p]https://cdn.test/hd.m3u8,[<span class="pjs-prem-quality">1080p Ultra<img src="https://static.hdrezka.ac/prem-icon.svg" alt=""></span>]https://cdn.test/ultra.m3u8',
+  );
+  assert.deepEqual(
+    streams.map((s) => s.quality),
+    ["1080p", "1080p Ultra"],
+  );
+  assert.equal(streams[1].urls[0], "https://cdn.test/ultra.m3u8");
+});
+
 test("episodes retain season identity and reject invalid entries", () => {
   assert.deepEqual(
     episodesFrom(episode(1, 1) + episode(2, 1) + episode("oops", 1)),

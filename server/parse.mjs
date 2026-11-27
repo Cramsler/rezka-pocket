@@ -177,7 +177,8 @@ export function streamsFrom(value) {
       .split(/\s+or\s+/)
       .map((s) => s.trim().replace(/,+$/, ""))
       .filter((s) => /^https:\/\//.test(s));
-    if (urls.length) out.push({ quality: m[1], urls });
+    const quality = clean(load(m[1], null, false).text());
+    if (urls.length && quality) out.push({ quality, urls });
   }
   return out;
 }

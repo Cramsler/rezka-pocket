@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { snapshot, below } from "./snapshot";
 import { read, write, compact, historyKey } from "./storage";
+import { selectStream } from "./playback";
 import "./style.css";
 
 const kinds = [
@@ -336,7 +337,8 @@ function App() {
                       : "Аккаунт Rezka подключён"}
                   </strong>
                   <p>
-                    Твоя сессия хранится на сервере приложения отдельно от других. Пароль не сохраняется.
+                    Твоя сессия хранится на сервере приложения отдельно от
+                    других. Пароль не сохраняется.
                   </p>
                 </div>
               </div>
@@ -1001,12 +1003,17 @@ function Detail({
     ),
     [episodes, setEpisodes] = useState(item?.episodes || []),
     [stream, setStream] = useState(null),
+    [preferredQuality, setPreferredQuality] = useState(() =>
+      read("quality", "720p"),
+    ),
     [playing, setPlaying] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const dialog = useRef(null),
     request = useRef(0),
     usedInitial = useRef(false);
+  const availableStreams = stream?.streams || item?.player?.streams || [];
+  const selectedStream = selectStream(availableStreams, preferredQuality);
   useEffect(() => {
     dialog.current?.focus();
     const key = (e) => {
@@ -1042,6 +1049,7 @@ function Detail({
     s = season,
     e = episode,
     changeTranslator = false,
+    play = true,
   ) {
     if (preview) {
       setError(
@@ -1051,7 +1059,7 @@ function Detail({
     }
     const seq = ++request.current;
     setLoading(true);
-    setPlaying(true);
+    setPlaying(play);
     setError("");
     setStream(null);
     try {
@@ -1064,27 +1072,34 @@ function Detail({
         (!item.episodes.length ||
           (s === item.player.season && e === item.player.episode));
       usedInitial.current = true;
-      const result = initial
-        ? {
-            streams: item.player.streams,
-            subtitle: item.player.subtitle,
-            episodes: item.episodes,
-          }
-        : await api("stream", {
-            id: item.id,
-            translator: Number(t),
-            season: s,
-            episode: e,
-            action: item.episodes.length
-              ? changeTranslator
-                ? "get_episodes"
-                : "get_stream"
-              : "get_movie",
-            favs: item.favs,
-            camrip: tr.camrip,
-            ads: tr.ads,
-            director: tr.director,
-          });
+      const prepared =
+        !changeTranslator &&
+        stream?.translator === Number(t) &&
+        stream?.season === s &&
+        stream?.episode === e;
+      const result = prepared
+        ? stream
+        : initial
+          ? {
+              streams: item.player.streams,
+              subtitle: item.player.subtitle,
+              episodes: item.episodes,
+            }
+          : await api("stream", {
+              id: item.id,
+              translator: Number(t),
+              season: s,
+              episode: e,
+              action: item.episodes.length
+                ? changeTranslator
+                  ? "get_episodes"
+                  : "get_stream"
+                : "get_movie",
+              favs: item.favs,
+              camrip: tr.camrip,
+              ads: tr.ads,
+              director: tr.director,
+            });
       if (seq !== request.current) return;
       let selectedE = e,
         selectedS = s;
@@ -1164,8 +1179,28 @@ function Detail({
                 <span className="detail-meta">{item.meta}</span>
               </div>
             </div>
+            {availableStreams.length > 0 && (
+              <div className="quality-picker">
+                <span>Качество видео</span>
+                <div role="group" aria-label="Качество видео">
+                  {availableStreams.map((s) => (
+                    <button
+                      key={s.quality}
+                      disabled={loading}
+                      aria-pressed={s.quality === selectedStream?.quality}
+                      onClick={() => {
+                        setPreferredQuality(s.quality);
+                        write("quality", s.quality);
+                      }}
+                    >
+                      {s.quality}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="player" id="watch">
-              {stream ? (
+              {stream && playing ? (
                 <Video
                   key={historyKey(
                     item.id,
@@ -1174,6 +1209,7 @@ function Detail({
                     stream.episode,
                   )}
                   streams={stream.streams}
+                  quality={selectedStream?.quality}
                   subtitle={stream.subtitle}
                   resume={
                     savedProgress?.translator === stream.translator &&
@@ -1237,8 +1273,7 @@ function Detail({
                     onChange={(e) => {
                       const t = Number(e.target.value);
                       setTranslator(t);
-                      if (playing) start(t, season, episode, true);
-                      else if (!preview) start(t, season, episode, true);
+                      if (!preview) start(t, season, episode, true, playing);
                     }}
                   >
                     {item.translators.map((t) => (
@@ -1260,7 +1295,8 @@ function Detail({
                         ep = episodes.find((x) => x.season === s);
                       setSeason(s);
                       setEpisode(ep.episode);
-                      if (playing) start(translator, s, ep.episode);
+                      if (!preview)
+                        start(translator, s, ep.episode, false, playing);
                     }}
                   >
                     {[...new Set(episodes.map((e) => e.season))].map((s) => (
@@ -1359,6 +1395,7 @@ function Detail({
 
 function Video({
   streams,
+  quality,
   subtitle,
   resume,
   poster,
@@ -1367,19 +1404,16 @@ function Video({
   onError,
 }) {
   const video = useRef(null),
-    [quality, setQuality] = useState(
-      streams.find((s) => s.quality === "720p")?.quality ||
-        streams.at(-1)?.quality ||
-        "",
-    ),
     [speed, setSpeed] = useState(1),
-    [backup, setBackup] = useState(0),
+    [fallback, setFallback] = useState({ quality, index: 0 }),
     position = useRef(resume?.time || 0),
     lastSave = useRef(0),
     hls = useRef(null),
+    shouldPlay = useRef(true),
     callbacks = useRef({ onProgress, onEnded, onError });
   callbacks.current = { onProgress, onEnded, onError };
-  const selected = streams.find((s) => s.quality === quality) || streams[0],
+  const selected = selectStream(streams, quality),
+    backup = fallback.quality === quality ? fallback.index : 0,
     url = selected?.urls[backup] || selected?.urls[0];
   useEffect(() => {
     let cancelled = false;
@@ -1396,7 +1430,7 @@ function Video({
       v.playbackRate = speed;
       if (position.current > 0 && position.current < v.duration - 5)
         v.currentTime = position.current;
-      v.play().catch(() => {});
+      if (shouldPlay.current) v.play().catch(() => {});
     }
     function time() {
       position.current = v.currentTime;
@@ -1407,7 +1441,7 @@ function Video({
     }
     function failure() {
       if (selected.urls.length > backup + 1) {
-        setBackup((n) => n + 1);
+        setFallback({ quality, index: backup + 1 });
       } else
         callbacks.current.onError(
           "Не удалось воспроизвести поток. Попробуй другую озвучку или качество.",
@@ -1445,6 +1479,7 @@ function Video({
         });
     return () => {
       cancelled = true;
+      shouldPlay.current = !v.paused;
       save();
       window.removeEventListener("pagehide", save);
       v.removeEventListener("loadedmetadata", ready);
@@ -1485,20 +1520,6 @@ function Video({
         ))}
       </video>
       <div className="video-controls">
-        <label>
-          Качество
-          <select
-            value={quality}
-            onChange={(e) => {
-              setBackup(0);
-              setQuality(e.target.value);
-            }}
-          >
-            {streams.map((s) => (
-              <option key={s.quality}>{s.quality}</option>
-            ))}
-          </select>
-        </label>
         <label>
           Скорость
           <select

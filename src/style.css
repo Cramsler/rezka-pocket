@@ -1108,6 +1108,35 @@ footer {
   color: #b1b4b3;
   font-size: 0.75rem;
 }
+.quality-picker {
+  margin: 0 0 18px;
+}
+.quality-picker > span {
+  display: block;
+  margin-bottom: 10px;
+  color: #a6a9af;
+  font-size: 0.875rem;
+}
+.quality-picker > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quality-picker button {
+  min-height: 42px;
+  padding: 9px 15px;
+  border: 1px solid #3a3d42;
+  border-radius: 8px;
+  background: #1c1e21;
+  color: #c8cbd1;
+  font-size: 0.875rem;
+}
+.quality-picker button[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #202719;
+  font-weight: 800;
+}
 .play-options {
   display: flex;
   gap: 14px;
