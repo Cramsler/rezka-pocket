@@ -2,10 +2,13 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, unlink, rmdir } from "node:fs/promises";
+import { mkdtemp, unlink, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 const dataDir = await mkdtemp(path.join(tmpdir(), "rezka-pocket-test-"));
+const firstSession = 'a'.repeat(64), secondSession = 'b'.repeat(64);
+// These routes never decrypt the upstream jar or contact Rezka.
+await writeFile(path.join(dataDir,'sessions'), JSON.stringify([firstSession,secondSession].map(id=>[id,{expires:Date.now()+60000,jar:''}])));
 const child = spawn(process.execPath, ["server/index.mjs", "--production"], {
   env: { ...process.env, PORT: "0", HOST: "127.0.0.1", DATA_DIR: dataDir },
   stdio: ["ignore", "pipe", "pipe"],
@@ -54,6 +57,17 @@ test("rejects cross-origin mutation before contacting the source", async () => {
     body: "{}",
   });
   assert.equal(r.status, 403);
+});
+test('logout affects only the session cookie supplied by that browser', async()=>{
+  for(const id of [firstSession,secondSession]){
+    const response=await fetch(url+'/api/session',{headers:{Cookie:'pocket_session='+id}});
+    assert.deepEqual(await response.json(),{authenticated:true});
+  }
+  await fetch(url+'/api/logout',{method:'POST',headers:{Cookie:'pocket_session='+firstSession,'Content-Type':'application/json'},body:'{}'});
+  const first=await fetch(url+'/api/session',{headers:{Cookie:'pocket_session='+firstSession}});
+  const second=await fetch(url+'/api/session',{headers:{Cookie:'pocket_session='+secondSession}});
+  assert.deepEqual(await first.json(),{authenticated:false});
+  assert.deepEqual(await second.json(),{authenticated:true});
 });
 test("rejects empty login locally and logs out without source credentials", async () => {
   let r = await fetch(url + "/api/login", {

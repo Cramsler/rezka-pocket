@@ -9,7 +9,6 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 5173
-      POCKET_OWNER_EMAIL: ${POCKET_OWNER_EMAIL:?Set owner email in .env}
     volumes:
       - pocket_data:/app/.data
     security_opt:

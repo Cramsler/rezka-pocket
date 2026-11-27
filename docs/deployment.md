@@ -11,7 +11,7 @@ The existing VPS runs Xray on TCP 443. Pocket uses `https://rezka.cramsler.com:8
 - `compose.yaml`: installed from `deploy/compose.production.yaml`.
 - `Caddyfile`: installed from `deploy/Caddyfile.production`.
 - `deploy-receive.sh`: installed from `deploy/receive-image.sh`, owned by the administrator and executable only by the owner.
-- `.env`: `POCKET_DOMAIN` and `POCKET_OWNER_EMAIL`; never committed or uploaded to GitHub.
+- `.env`: `POCKET_DOMAIN`; never committed or uploaded to GitHub.
 
 Docker volumes preserve the app session and Caddy certificates. Node binds only to loopback port 5173 on the host; Caddy forwards requests to the container on its internal network. App and proxy memory limits are 192 MB and 96 MB, respectively, for this small VPS.
 
@@ -54,3 +54,5 @@ To redeploy the current source, use **Actions → CI and deploy → Run workflow
 Avoid `docker compose down -v`: it deletes stored sessions and certificates. Do not use global Docker cleanup commands on a shared server. The deployment script does not prune unrelated images or containers.
 
 Adding DNS for this app does not change `nl.cramsler.com`. The port must remain in the app URL while Xray owns 443. Moving both services to the same standard HTTPS port requires a separate, deliberate proxy/VPN routing design.
+
+Users sign in with their own Rezka accounts. Each browser receives its own session cookie; upstream cookies are stored separately on the server. Logout revokes only that session. Local bookmarks and viewing history remain on each device.

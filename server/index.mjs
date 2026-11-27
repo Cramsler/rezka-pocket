@@ -148,12 +148,6 @@ app.post("/api/login", async (req, res) => {
     password.length > 1024
   )
     throw fail("Укажи email и пароль", 400);
-  if (
-    process.env.POCKET_OWNER_EMAIL &&
-    email.trim().toLowerCase() !==
-      process.env.POCKET_OWNER_EMAIL.trim().toLowerCase()
-  )
-    throw fail("Это личное приложение. Вход доступен только владельцу.", 403);
   const jar = new CookieJar();
   await upstream("/", jar);
   const raw = await upstream("/ajax/login/", jar, {
