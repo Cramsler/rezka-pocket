@@ -689,6 +689,7 @@ function App({ session, setSession }) {
                       discovery={discovery}
                       renderItem={(item) => (
                         <Card
+                          inlineKind
                           item={item}
                           open={open}
                           saved={favorites.some((c) => c.id === item.id)}
@@ -1083,7 +1084,14 @@ function Login({ onLogin, onPreview }) {
     </main>
   );
 }
-function Card({ item, open, favorite, saved, progress }) {
+function Card({ item, open, favorite, saved, progress, inlineKind = false }) {
+  const kindLabel =
+    {
+      series: "Сериал",
+      animation: "Аниме",
+      cartoons: "Мультфильм",
+      films: "Фильм",
+    }[item.kind] || "Фильм";
   return (
     <article className="card">
       <div className="poster">
@@ -1104,15 +1112,9 @@ function Card({ item, open, favorite, saved, progress }) {
             <Play size={24} fill="currentColor" />
           </span>
         </button>
-        <span className="kind-label">
-          {item.kind === "series"
-            ? "СЕРИАЛ"
-            : item.kind === "animation"
-              ? "АНИМЕ"
-              : item.kind === "cartoons"
-                ? "МУЛЬТФИЛЬМ"
-                : "ФИЛЬМ"}
-        </span>
+        {!inlineKind && (
+          <span className="kind-label">{kindLabel.toUpperCase()}</span>
+        )}
         {item.rating && (
           <span className="card-rating" title="Рейтинг Rezka">
             ★ {item.rating}
@@ -1140,6 +1142,7 @@ function Card({ item, open, favorite, saved, progress }) {
           />
         )}
       </div>
+      {inlineKind && <span className="card-kind">{kindLabel}</span>}
       <button className="card-title" onClick={() => open(item)}>
         {item.title}
       </button>

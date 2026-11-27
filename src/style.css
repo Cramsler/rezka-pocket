@@ -1959,11 +1959,16 @@ button:disabled {
   line-height: 1.5;
   margin-top: 5px;
 }
-.featured-track .kind-label {
-  font-size: 0.6rem;
-  padding: 5px;
-  left: 7px;
-  bottom: 7px;
+.featured-track .card-kind {
+  display: block;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+.featured-track .card-title {
+  padding-top: 4px;
 }
 .slider-controls button {
   min-width: 44px;
