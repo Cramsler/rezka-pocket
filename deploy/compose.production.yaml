@@ -15,11 +15,31 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+    mem_limit: 192m
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/api/session').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "8443:8443"
+      - "8443:8443/udp"
+    environment:
+      POCKET_DOMAIN: ${POCKET_DOMAIN:?Set app domain in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 96m
+    depends_on:
+      pocket:
+        condition: service_healthy
 volumes:
   pocket_data:
+  caddy_data:
+  caddy_config:
