@@ -1,0 +1,1528 @@
+import React, { useState, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Home,
+  Search,
+  Bookmark,
+  Clock3,
+  UserRound,
+  Play,
+  X,
+  ChevronLeft,
+  SlidersHorizontal,
+  Download,
+  LogOut,
+  Check,
+  Film,
+  WifiOff,
+  RotateCcw,
+  ExternalLink,
+  Plus,
+  Volume2,
+  MonitorPlay,
+  Compass,
+} from "lucide-react";
+import { snapshot, below } from "./snapshot";
+import { read, write, compact, historyKey } from "./storage";
+import "./style.css";
+
+const kinds = [
+  ["", "Всё"],
+  ["films", "Фильмы"],
+  ["series", "Сериалы"],
+  ["cartoons", "Мультфильмы"],
+  ["animation", "Аниме"],
+];
+const sorts = [
+  ["last", "Недавно добавили"],
+  ["popular", "Популярное"],
+  ["watching", "Сейчас смотрят"],
+  ["soon", "Скоро"],
+];
+async function api(url, body, signal) {
+  const r = await fetch("/api/" + url, {
+    method: body ? "POST" : "GET",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal,
+  });
+  const data = await r.json();
+  if (!r.ok)
+    throw Object.assign(new Error(data.error || "Не удалось загрузить"), {
+      status: r.status,
+    });
+  return data;
+}
+function App() {
+  const [session, setSession] = useState(null),
+    [preview, setPreview] = useState(false),
+    [tab, setTab] = useState("home"),
+    [kind, setKind] = useState(""),
+    [sort, setSort] = useState("last"),
+    [query, setQuery] = useState(""),
+    [search, setSearch] = useState(""),
+    [collection, setCollection] = useState(null),
+    [data, setData] = useState(null),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState(""),
+    [detail, setDetail] = useState(null),
+    [detailBusy, setDetailBusy] = useState(false),
+    [favorites, setFavorites] = useState(() => read("favorites", [])),
+    [history, setHistory] = useState(() => read("history", [])),
+    [toast, setToast] = useState(""),
+    [online, setOnline] = useState(navigator.onLine),
+    [install, setInstall] = useState(null),
+    [retry, setRetry] = useState(0);
+  const detailRequest = useRef(0),
+    lastFocus = useRef(null);
+  useEffect(() => {
+    api("session")
+      .then(setSession)
+      .catch(() => setSession({ authenticated: false }));
+    const on = () => setOnline(navigator.onLine),
+      prompt = (e) => {
+        e.preventDefault();
+        setInstall(e);
+      };
+    addEventListener("online", on);
+    addEventListener("offline", on);
+    addEventListener("beforeinstallprompt", prompt);
+    return () => {
+      removeEventListener("online", on);
+      removeEventListener("offline", on);
+      removeEventListener("beforeinstallprompt", prompt);
+    };
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(query.trim()), 350);
+    return () => clearTimeout(t);
+  }, [query]);
+  useEffect(() => {
+    if (toast) {
+      const t = setTimeout(() => setToast(""), 3500);
+      return () => clearTimeout(t);
+    }
+  }, [toast]);
+  useEffect(() => {
+    if (!session?.authenticated && !preview) return;
+    if (["saved", "history", "profile"].includes(tab)) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    if (preview) {
+      const list = snapshot.filter(
+        (c) =>
+          (!kind || c.kind === kind) &&
+          (tab !== "search" ||
+            !search ||
+            c.title.toLowerCase().includes(search.toLowerCase())),
+      );
+      setData({
+        items: list,
+        featured: snapshot,
+        collections: [],
+        updates: [],
+        next: null,
+      });
+      setLoading(false);
+      return;
+    }
+    let path =
+      collection?.path ||
+      (tab === "search" && search
+        ? "/search/?do=search&subaction=search&q=" + encodeURIComponent(search)
+        : `/${kind ? kind + "/" : ""}?filter=${sort}`);
+    api("catalog?path=" + encodeURIComponent(path), null, controller.signal)
+      .then((d) => {
+        setData(d);
+        write("catalog:" + path, d);
+      })
+      .catch((e) => {
+        if (e.name === "AbortError") return;
+        const cached = read("catalog:" + path, null);
+        if (cached) setData(cached);
+        else setData(null);
+        setError(e.message);
+        if (e.status === 401) setSession({ authenticated: false });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [
+    session?.authenticated,
+    preview,
+    tab,
+    kind,
+    sort,
+    search,
+    collection,
+    retry,
+  ]);
+  useEffect(() => {
+    function pop() {
+      detailRequest.current++;
+      setDetail(null);
+      setDetailBusy(false);
+    }
+    addEventListener("popstate", pop);
+    return () => removeEventListener("popstate", pop);
+  }, []);
+  useEffect(() => {
+    document.body.style.overflow = detail || detailBusy ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [detail, detailBusy]);
+  async function open(item) {
+    lastFocus.current = document.activeElement;
+    const request = ++detailRequest.current;
+    setDetailBusy(true);
+    setError("");
+    window.history.pushState({ detail: true }, "");
+    try {
+      const d = preview
+        ? item.id === below.id
+          ? below
+          : {
+              ...item,
+              original: "",
+              description:
+                "Карточка из снимка каталога Rezka. Войди в аккаунт, чтобы загрузить описание, доступные озвучки и видео.",
+              metadata: [],
+              translators: [],
+              episodes: [],
+              related: snapshot.filter((c) => c.id !== item.id),
+              player: null,
+              comments: [],
+            }
+        : await api("detail?path=" + encodeURIComponent(item.path));
+      if (request !== detailRequest.current) return;
+      setDetail(d);
+      write("detail:" + item.id, d);
+    } catch (e) {
+      if (request !== detailRequest.current) return;
+      const cached = read("detail:" + item.id, null);
+      if (cached && !online) setDetail(cached);
+      else {
+        setToast(e.message);
+        window.history.back();
+      }
+    } finally {
+      if (request === detailRequest.current) setDetailBusy(false);
+    }
+  }
+  function close() {
+    window.history.back();
+    setTimeout(() => lastFocus.current?.focus(), 0);
+  }
+  function favorite(item) {
+    const exists = favorites.some((c) => c.id === item.id);
+    const next = exists
+      ? favorites.filter((c) => c.id !== item.id)
+      : [compact(item), ...favorites];
+    if (!write("favorites", next)) setToast("Не хватает места для сохранения");
+    setFavorites(next);
+    setToast(exists ? "Убрано из закладок" : "Добавлено в закладки");
+  }
+  function progress(item, state) {
+    setHistory((prev) => {
+      const next = [
+        { ...compact(item), ...state, updated: Date.now() },
+        ...prev.filter((c) => c.id !== item.id),
+      ].slice(0, 150);
+      write("history", next);
+      return next;
+    });
+  }
+  function navigate(t) {
+    setTab(t);
+    setCollection(null);
+    setError("");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  async function more() {
+    if (!data?.next || loading) return;
+    setLoading(true);
+    try {
+      const d = await api("catalog?path=" + encodeURIComponent(data.next));
+      setData((prev) => ({
+        ...d,
+        featured: prev.featured,
+        items: [
+          ...prev.items,
+          ...d.items.filter((x) => !prev.items.some((y) => y.id === x.id)),
+        ],
+      }));
+    } catch (e) {
+      setToast(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  const active = session?.authenticated || preview || !online;
+  return (
+    <>
+      <header className="topbar">
+        <button
+          className="brand"
+          onClick={() => navigate("home")}
+          aria-label="На главную"
+        >
+          <span className="brand-icon">
+            <Play size={17} fill="currentColor" />
+          </span>
+          rezka<span className="brand-pocket">pocket</span>
+        </button>
+        <div className="top-actions">
+          {preview && <span className="preview-tag">ПРЕВЬЮ</span>}
+          <button
+            className="icon-button"
+            aria-label="Профиль"
+            onClick={() => navigate("profile")}
+          >
+            <UserRound size={21} />
+          </button>
+        </div>
+      </header>
+      {!online && (
+        <div className="offline">
+          <WifiOff size={16} /> Нет сети. Закладки и история доступны.
+        </div>
+      )}
+      {session === null ? (
+        <main>
+          <Skeleton />
+        </main>
+      ) : !active ? (
+        <Login
+          onLogin={(s) => {
+            setSession(s);
+            setPreview(false);
+          }}
+          onPreview={() => {
+            setPreview(true);
+            window.scrollTo(0, 0);
+          }}
+        />
+      ) : (
+        <main>
+          {preview && (
+            <div className="preview-notice">
+              Снимок каталога · 27 ноября 2026{" "}
+              <button
+                onClick={() => {
+                  setPreview(false);
+                  setSession({ authenticated: false });
+                }}
+              >
+                Войти в Rezka
+              </button>
+            </div>
+          )}
+          {tab === "profile" ? (
+            <section className="profile">
+              <p className="eyebrow">ТВОЁ ПРОСТРАНСТВО</p>
+              <h1>Приятного просмотра.</h1>
+              <p className="muted">
+                Личный кинотеатр, который всегда под рукой.
+              </p>
+              <div className="settings-card">
+                <UserRound />
+                <div>
+                  <strong>
+                    {preview
+                      ? "Знакомство с приложением"
+                      : "Аккаунт Rezka подключён"}
+                  </strong>
+                  <p>
+                    Сессия хранится на твоём сервере. Пароль не сохраняется.
+                  </p>
+                </div>
+              </div>
+              <div className="settings-card">
+                <Bookmark />
+                <div>
+                  <strong>Твоя библиотека</strong>
+                  <p>
+                    {favorites.length} в закладках · {history.length} в истории.
+                    Сохраняются на этом устройстве.
+                  </p>
+                </div>
+              </div>
+              <div className="settings-card">
+                <Download />
+                <div>
+                  <strong>Установить приложение</strong>
+                  <p>
+                    {install
+                      ? "Добавь Pocket на главный экран."
+                      : "Android: меню браузера → «Установить приложение». iPhone: Safari → «Поделиться» → «На экран Домой». Нужен HTTPS."}
+                  </p>
+                  {install && (
+                    <button
+                      className="primary small"
+                      onClick={async () => {
+                        await install.prompt();
+                        setInstall(null);
+                      }}
+                    >
+                      Установить
+                    </button>
+                  )}
+                </div>
+              </div>
+              <button
+                className="secondary"
+                onClick={() => {
+                  const blob = new Blob(
+                    [JSON.stringify({ favorites, history }, null, 2)],
+                    { type: "application/json" },
+                  );
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(blob);
+                  a.download = "rezka-pocket-library.json";
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                }}
+              >
+                Скачать библиотеку
+              </button>
+              <button
+                className="secondary"
+                onClick={async () => {
+                  try {
+                    await api("logout", {});
+                    setPreview(false);
+                    setSession({ authenticated: false });
+                    setTab("home");
+                  } catch (e) {
+                    setToast(e.message);
+                  }
+                }}
+              >
+                <LogOut size={18} /> Выйти
+              </button>
+              <p className="footnote">Личный неофициальный клиент rezka.fi</p>
+            </section>
+          ) : tab === "saved" || tab === "history" ? (
+            <section>
+              <p className="eyebrow">ТВОЯ БИБЛИОТЕКА</p>
+              <h1>{tab === "saved" ? "На потом." : "Продолжим?"}</h1>
+              <p className="muted">
+                {tab === "saved"
+                  ? "Всё, что хочется посмотреть."
+                  : "Возвращайся к тому самому моменту."}
+              </p>
+              {(tab === "saved" ? favorites : history).length ? (
+                <div className="grid">
+                  {(tab === "saved" ? favorites : history).map((c) => (
+                    <Card
+                      key={c.id}
+                      item={c}
+                      open={open}
+                      favorite={favorite}
+                      saved={favorites.some((f) => f.id === c.id)}
+                      progress={tab === "history" ? c : null}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <Empty
+                  icon={tab === "saved" ? Bookmark : Clock3}
+                  title={
+                    tab === "saved"
+                      ? "Здесь будут твои находки"
+                      : "История начинается с первого кадра"
+                  }
+                  text={
+                    tab === "saved"
+                      ? "Нажми на закладку у фильма или сериала."
+                      : "Начни смотреть — мы запомним, где ты остановился."
+                  }
+                />
+              )}
+            </section>
+          ) : (
+            <>
+              {tab === "search" ? (
+                <section className="search-section">
+                  <p className="eyebrow">НАЙДИ СВОЮ ИСТОРИЮ</p>
+                  <h1>Что посмотрим?</h1>
+                  <div className="search-input">
+                    <Search size={21} />
+                    <input
+                      autoFocus
+                      aria-label="Поиск фильмов и сериалов"
+                      placeholder="Название фильма или сериала"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                    {query && (
+                      <button
+                        className="icon-button"
+                        onClick={() => setQuery("")}
+                        aria-label="Очистить поиск"
+                      >
+                        <X size={18} />
+                      </button>
+                    )}
+                  </div>
+                </section>
+              ) : null}
+              {tab === "home" && !collection && (
+                <>
+                  <div className="greeting">
+                    <span className="eyebrow">КИНО ДЛЯ ТВОЕГО ВЕЧЕРА</span>
+                    <span className="quiet-label">Твой личный кинотеатр</span>
+                  </div>
+                  {!data && loading ? (
+                    <Skeleton />
+                  ) : data?.featured?.length ? (
+                    <Hero
+                      item={
+                        data.featured.find((c) => c.kind === "series") ||
+                        data.featured[0]
+                      }
+                      open={open}
+                      saved={favorites.some(
+                        (c) =>
+                          c.id ===
+                          (
+                            data.featured.find((c) => c.kind === "series") ||
+                            data.featured[0]
+                          ).id,
+                      )}
+                      favorite={favorite}
+                    />
+                  ) : (
+                    <div className="intro">
+                      <h1>
+                        Хороший вечер
+                        <br />
+                        начинается с кино.
+                      </h1>
+                      <p>Найди свою следующую историю.</p>
+                    </div>
+                  )}
+                  {history.length > 0 && (
+                    <section className="section">
+                      <div className="section-title">
+                        <h2>Продолжить просмотр</h2>
+                        <button
+                          className="text-button"
+                          onClick={() => navigate("history")}
+                        >
+                          Вся история
+                        </button>
+                      </div>
+                      <div className="continue-row">
+                        {history.slice(0, 6).map((c) => (
+                          <button
+                            key={c.id}
+                            className="continue-card"
+                            onClick={() => open(c)}
+                          >
+                            <img src={c.poster} alt="" />
+                            <span>
+                              <strong>{c.title}</strong>
+                              <small>
+                                {c.season
+                                  ? `${c.season} сезон · ${c.episode} серия`
+                                  : "Фильм"}{" "}
+                                · {Math.floor((c.time || 0) / 60)} мин.
+                              </small>
+                              <i
+                                style={{
+                                  "--progress": `${Math.min(100, (c.time / c.duration) * 100 || 0)}%`,
+                                }}
+                              />
+                            </span>
+                            <Play size={19} />
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {!!data?.featured?.length && (
+                    <section className="section">
+                      <div className="section-title">
+                        <h2>
+                          В центре внимания
+                          <span className="accent-dot" />
+                        </h2>
+                        <span className="quiet-label">Новинки Rezka</span>
+                      </div>
+                      <div className="rail">
+                        {data.featured.map((c) => (
+                          <Card
+                            key={c.id}
+                            item={c}
+                            open={open}
+                            saved={favorites.some((f) => f.id === c.id)}
+                            favorite={favorite}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+              {collection && (
+                <button
+                  className="text-button back-collection"
+                  onClick={() => setCollection(null)}
+                >
+                  <ChevronLeft size={18} /> Все фильмы и сериалы
+                </button>
+              )}
+              <section className="section catalog">
+                <div className="section-title">
+                  <div>
+                    <p className="eyebrow">ВЫБИРАЙ ПОД НАСТРОЕНИЕ</p>
+                    <h2>
+                      {collection?.title ||
+                        (tab === "search" && search
+                          ? `Результаты поиска`
+                          : "Что посмотреть")}
+                    </h2>
+                  </div>
+                  <label className="sort">
+                    <SlidersHorizontal size={16} />
+                    <select
+                      aria-label="Сортировка"
+                      value={sort}
+                      disabled={preview || (tab === "search" && !!search)}
+                      onChange={(e) => setSort(e.target.value)}
+                    >
+                      {sorts.map(([v, t]) => (
+                        <option key={v} value={v}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="chips" role="group" aria-label="Тип контента">
+                  {kinds.map(([v, t]) => (
+                    <button
+                      key={v}
+                      className={kind === v ? "chip active" : "chip"}
+                      onClick={() => {
+                        setKind(v);
+                        setCollection(null);
+                      }}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                {error && (
+                  <div className="error-box" role="alert">
+                    {error}
+                    <button onClick={() => setRetry((x) => x + 1)}>
+                      <RotateCcw size={16} /> Повторить
+                    </button>
+                  </div>
+                )}
+                {loading && !data ? (
+                  <Skeleton />
+                ) : data?.items?.length ? (
+                  <div className="grid">
+                    {data.items
+                      .filter(
+                        (c) => tab !== "search" || !kind || c.kind === kind,
+                      )
+                      .map((c) => (
+                        <Card
+                          key={c.id}
+                          item={c}
+                          open={open}
+                          favorite={favorite}
+                          saved={favorites.some((f) => f.id === c.id)}
+                        />
+                      ))}
+                  </div>
+                ) : (
+                  !loading && (
+                    <Empty
+                      icon={Search}
+                      title="Ничего не нашлось"
+                      text={
+                        preview
+                          ? "В превью доступен небольшой снимок каталога. Войди для полного поиска."
+                          : "Попробуй другое название или категорию."
+                      }
+                    />
+                  )
+                )}
+                {data?.next && (
+                  <button
+                    className="secondary load-more"
+                    onClick={more}
+                    disabled={loading}
+                  >
+                    {loading ? "Загружаем…" : "Показать ещё"}
+                  </button>
+                )}
+              </section>
+              {!!data?.collections?.length && (
+                <section className="section">
+                  <div className="section-title">
+                    <h2>Подборки для тебя</h2>
+                    <Compass size={21} />
+                  </div>
+                  <div className="collection-grid">
+                    {data.collections.slice(0, 12).map((c, i) => (
+                      <button
+                        key={c.path}
+                        style={{ "--hue": `${165 + i * 25}` }}
+                        onClick={() => {
+                          setCollection(c);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                      >
+                        <Film size={25} />
+                        <strong>{c.title}</strong>
+                        <span>Открыть подборку</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {!!data?.updates?.length && (
+                <section className="section">
+                  <h2>Свежие серии</h2>
+                  <div className="updates">
+                    {data.updates.slice(0, 15).map((u, i) => (
+                      <button key={u.path + i} onClick={() => open(u)}>
+                        <span>
+                          <strong>{u.title}</strong>
+                          <small>{u.meta}</small>
+                        </span>
+                        <Play size={17} />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+          <footer>
+            <span className="footer-mark">rezka pocket</span>
+            <span>
+              Для больших историй.
+              <br />
+              На маленьком экране.
+            </span>
+          </footer>
+        </main>
+      )}
+      {active && (
+        <nav className="bottom-nav" aria-label="Основная навигация">
+          {[
+            ["home", "Главная", Home],
+            ["search", "Поиск", Search],
+            ["saved", "Закладки", Bookmark],
+            ["history", "История", Clock3],
+          ].map(([v, t, Icon]) => (
+            <button
+              key={v}
+              className={tab === v ? "selected" : ""}
+              onClick={() => navigate(v)}
+              aria-current={tab === v ? "page" : undefined}
+            >
+              <Icon size={22} />
+              <span>{t}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+      {(detail || detailBusy) && (
+        <Detail
+          key={detail?.id || "loading"}
+          item={detail}
+          close={close}
+          saved={favorites.some((c) => c.id === detail?.id)}
+          favorite={favorite}
+          preview={preview}
+          progress={progress}
+          history={history}
+          open={open}
+          notify={setToast}
+        />
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </>
+  );
+}
+function Login({ onLogin, onPreview }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <main className="login">
+      <div className="login-art">
+        <span>
+          <Play size={42} fill="currentColor" />
+        </span>
+        <p>
+          Только ты
+          <br />и хорошее кино.
+        </p>
+      </div>
+      <section>
+        <p className="eyebrow">ДОБРО ПОЖАЛОВАТЬ В POCKET</p>
+        <h1>Кино ближе.</h1>
+        <p className="muted">
+          Войди в свой аккаунт Rezka.
+          <br />
+          Любимые истории — в новом формате.
+        </p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError("");
+            const f = new FormData(e.currentTarget);
+            try {
+              onLogin(
+                await api("login", {
+                  email: f.get("email"),
+                  password: f.get("password"),
+                }),
+              );
+            } catch (err) {
+              setError(err.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            Email
+            <input
+              name="email"
+              type="email"
+              autoComplete="username"
+              required
+              placeholder="you@example.com"
+            />
+          </label>
+          <label>
+            Пароль
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              placeholder="Пароль от Rezka"
+            />
+          </label>
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          )}
+          <button className="primary" disabled={busy}>
+            {busy ? "Подключаемся…" : "Войти и смотреть"}
+            <Play size={17} fill="currentColor" />
+          </button>
+        </form>
+        <button className="text-button preview-button" onClick={onPreview}>
+          Сначала посмотреть интерфейс
+        </button>
+        <p className="footnote">
+          Вход выполняется на rezka.fi через твой сервер.
+          <br />
+          Приложение не сохраняет пароль.
+        </p>
+      </section>
+    </main>
+  );
+}
+function Card({ item, open, favorite, saved, progress }) {
+  return (
+    <article className="card">
+      <div className="poster">
+        <button
+          className="poster-open"
+          onClick={() => open(item)}
+          aria-label={"Открыть " + item.title}
+        >
+          <img
+            src={item.poster}
+            loading="lazy"
+            alt=""
+            onError={(e) => {
+              e.currentTarget.style.opacity = ".15";
+            }}
+          />
+          <span className="poster-play">
+            <Play size={24} fill="currentColor" />
+          </span>
+        </button>
+        <span className="kind-label">
+          {item.kind === "series"
+            ? "СЕРИАЛ"
+            : item.kind === "animation"
+              ? "АНИМЕ"
+              : item.kind === "cartoons"
+                ? "МУЛЬТФИЛЬМ"
+                : "ФИЛЬМ"}
+        </span>
+        <button
+          className={"save-button " + (saved ? "saved" : "")}
+          onClick={() => favorite(item)}
+          aria-label={
+            (saved ? "Убрать из закладок: " : "В закладки: ") + item.title
+          }
+        >
+          {saved ? (
+            <Bookmark size={17} fill="currentColor" />
+          ) : (
+            <Plus size={18} />
+          )}
+        </button>
+        {progress && (
+          <div
+            className="poster-progress"
+            style={{
+              width: `${Math.min(100, (progress.time / progress.duration) * 100 || 0)}%`,
+            }}
+          />
+        )}
+      </div>
+      <button className="card-title" onClick={() => open(item)}>
+        {item.title}
+      </button>
+      <p>{item.meta || item.badge || "Сохранено в библиотеку"}</p>
+    </article>
+  );
+}
+function Hero({ item, open, favorite, saved }) {
+  return (
+    <section className="hero">
+      <img className="hero-bg" src={item.poster} alt="" />
+      <div className="hero-grain" />
+      <div className="hero-copy">
+        <span className="hero-kicker">
+          <span /> ВЫБОР ДЛЯ ВЕЧЕРА
+        </span>
+        <div className="hero-info">
+          <span>{item.kind === "series" ? "Сериал" : "Фильм"}</span>
+          <i /> <span>{item.meta?.split(",")[0]}</span>
+          <i />
+          <span>{item.meta?.split(",").at(-1)?.trim()}</span>
+        </div>
+        <h1>{item.title}</h1>
+        <p>
+          Погрузись в новую историю.
+          <br />В своём ритме, на своём экране.
+        </p>
+        <div className="hero-buttons">
+          <button className="primary" onClick={() => open(item)}>
+            <Play size={18} fill="currentColor" /> Смотреть
+          </button>
+          <button
+            className="hero-save"
+            onClick={() => favorite(item)}
+            aria-label={saved ? "Убрать из закладок" : "Добавить в закладки"}
+          >
+            {saved ? <Check size={21} /> : <Bookmark size={21} />}
+          </button>
+        </div>
+      </div>
+      <div className="hero-poster">
+        <img src={item.poster} alt="" />
+        <span>
+          НОВАЯ ИСТОРИЯ
+          <br />
+          <b>ТВОЙ ВЕЧЕР</b>
+        </span>
+      </div>
+      <span className="hero-word">POCKET CINEMA</span>
+    </section>
+  );
+}
+function Empty({ icon: Icon, title, text }) {
+  return (
+    <div className="empty">
+      <span>
+        <Icon size={28} />
+      </span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+    </div>
+  );
+}
+function Skeleton() {
+  return (
+    <div className="grid skeleton" aria-label="Загрузка" aria-busy="true">
+      {[1, 2, 3, 4, 5, 6].map((n) => (
+        <div key={n}>
+          <div />
+          <span />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Detail({
+  item,
+  close,
+  saved,
+  favorite,
+  preview,
+  progress,
+  history,
+  open,
+  notify,
+}) {
+  const savedProgress = history.find((c) => c.id === item?.id),
+    [translator, setTranslator] = useState(
+      savedProgress?.translator ||
+        item?.player?.translator ||
+        item?.translators?.[0]?.id ||
+        0,
+    ),
+    [season, setSeason] = useState(
+      savedProgress?.season ||
+        item?.player?.season ||
+        item?.episodes?.[0]?.season ||
+        1,
+    ),
+    [episode, setEpisode] = useState(
+      savedProgress?.episode || item?.player?.episode || 1,
+    ),
+    [episodes, setEpisodes] = useState(item?.episodes || []),
+    [stream, setStream] = useState(null),
+    [playing, setPlaying] = useState(false),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState("");
+  const dialog = useRef(null),
+    request = useRef(0),
+    usedInitial = useRef(false);
+  useEffect(() => {
+    dialog.current?.focus();
+    const key = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+      if (e.key === "Tab") {
+        const nodes = [
+          ...dialog.current.querySelectorAll("button,a,input,select,video"),
+        ].filter((e) => !e.disabled && e.offsetParent !== null);
+        if (
+          e.shiftKey &&
+          (document.activeElement === nodes[0] ||
+            document.activeElement === dialog.current)
+        ) {
+          e.preventDefault();
+          nodes.at(-1)?.focus();
+        } else if (!e.shiftKey && document.activeElement === nodes.at(-1)) {
+          e.preventDefault();
+          nodes[0]?.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      request.current++;
+    };
+  }, []);
+  async function start(
+    t = translator,
+    s = season,
+    e = episode,
+    changeTranslator = false,
+  ) {
+    if (preview) {
+      setError(
+        "Для просмотра войди в свой аккаунт Rezka. Превью показывает интерфейс и снимок каталога.",
+      );
+      return;
+    }
+    const seq = ++request.current;
+    setLoading(true);
+    setPlaying(true);
+    setError("");
+    setStream(null);
+    try {
+      const tr = item.translators.find((x) => x.id === Number(t)) || {};
+      const initial =
+        !usedInitial.current &&
+        !changeTranslator &&
+        item.player?.streams?.length &&
+        Number(t) === item.player.translator &&
+        (!item.episodes.length ||
+          (s === item.player.season && e === item.player.episode));
+      usedInitial.current = true;
+      const result = initial
+        ? {
+            streams: item.player.streams,
+            subtitle: item.player.subtitle,
+            episodes: item.episodes,
+          }
+        : await api("stream", {
+            id: item.id,
+            translator: Number(t),
+            season: s,
+            episode: e,
+            action: item.episodes.length
+              ? changeTranslator
+                ? "get_episodes"
+                : "get_stream"
+              : "get_movie",
+            favs: item.favs,
+            camrip: tr.camrip,
+            ads: tr.ads,
+            director: tr.director,
+          });
+      if (seq !== request.current) return;
+      let selectedE = e,
+        selectedS = s;
+      if (result.episodes?.length) {
+        setEpisodes(result.episodes);
+        if (!result.episodes.some((x) => x.season === s && x.episode === e)) {
+          selectedS = result.episodes[0].season;
+          selectedE = result.episodes[0].episode;
+          setSeason(selectedS);
+          setEpisode(selectedE);
+        }
+      }
+      setStream({
+        ...result,
+        translator: Number(t),
+        season: selectedS,
+        episode: selectedE,
+      });
+    } catch (err) {
+      if (seq === request.current) setError(err.message);
+    } finally {
+      if (seq === request.current) setLoading(false);
+    }
+  }
+  function next() {
+    const ix = episodes.findIndex(
+        (x) => x.season === season && x.episode === episode,
+      ),
+      ep = episodes[ix + 1];
+    if (ep) {
+      setSeason(ep.season);
+      setEpisode(ep.episode);
+      start(translator, ep.season, ep.episode);
+    }
+  }
+  return (
+    <div className="modal-backdrop">
+      <section
+        className="detail"
+        role="dialog"
+        aria-modal="true"
+        aria-label={item?.title || "Загрузка карточки"}
+        tabIndex={-1}
+        ref={dialog}
+      >
+        <header className="detail-top">
+          <button
+            className="icon-button"
+            onClick={close}
+            aria-label="Закрыть карточку"
+          >
+            <ChevronLeft />
+          </button>
+          <span>REZKA POCKET</span>
+          {item && (
+            <button
+              className={"icon-button " + (saved ? "mint" : "")}
+              onClick={() => favorite(item)}
+              aria-label={saved ? "Убрать из закладок" : "Добавить в закладки"}
+            >
+              <Bookmark size={21} fill={saved ? "currentColor" : "none"} />
+            </button>
+          )}
+        </header>
+        {!item ? (
+          <Skeleton />
+        ) : (
+          <>
+            <div className="detail-heading">
+              <img src={item.poster} alt="" />
+              <div>
+                <span className="eyebrow">
+                  {item.kind === "series" ? "СЕРИАЛ" : "КИНО"}
+                </span>
+                <h1>{item.title}</h1>
+                <p className="muted">{item.original}</p>
+                <span className="detail-meta">{item.meta}</span>
+              </div>
+            </div>
+            <div className="player" id="watch">
+              {stream ? (
+                <Video
+                  key={historyKey(
+                    item.id,
+                    stream.translator,
+                    stream.season,
+                    stream.episode,
+                  )}
+                  streams={stream.streams}
+                  subtitle={stream.subtitle}
+                  resume={
+                    savedProgress?.translator === stream.translator &&
+                    savedProgress?.season === stream.season &&
+                    savedProgress?.episode === stream.episode
+                      ? savedProgress
+                      : undefined
+                  }
+                  poster={item.poster}
+                  onProgress={(state) =>
+                    progress(item, {
+                      ...state,
+                      translator: stream.translator,
+                      season: stream.season,
+                      episode: stream.episode,
+                    })
+                  }
+                  onEnded={next}
+                  onError={setError}
+                />
+              ) : (
+                <div className="player-placeholder">
+                  <img src={item.poster} alt="" />
+                  {loading ? (
+                    <span className="spinner" />
+                  ) : (
+                    <button
+                      aria-label="Начать просмотр"
+                      onClick={() => start()}
+                    >
+                      <Play size={28} fill="currentColor" />
+                    </button>
+                  )}
+                  <span>
+                    {loading
+                      ? "Загружаем видео…"
+                      : preview
+                        ? "Превью · видео после входа"
+                        : "Твоя история начинается здесь"}
+                  </span>
+                </div>
+              )}
+            </div>
+            {error && (
+              <div className="error-box" role="alert">
+                {error}
+                {!preview && (
+                  <button onClick={() => start()}>
+                    <RotateCcw size={16} /> Повторить
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="play-options">
+              {!!item.translators.length && (
+                <label>
+                  <Volume2 size={17} /> Озвучка
+                  <select
+                    aria-label="Озвучка"
+                    value={translator}
+                    onChange={(e) => {
+                      const t = Number(e.target.value);
+                      setTranslator(t);
+                      if (playing) start(t, season, episode, true);
+                      else if (!preview) start(t, season, episode, true);
+                    }}
+                  >
+                    {item.translators.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!!episodes.length && (
+                <label>
+                  <MonitorPlay size={17} /> Сезон
+                  <select
+                    aria-label="Сезон"
+                    value={season}
+                    onChange={(e) => {
+                      const s = Number(e.target.value),
+                        ep = episodes.find((x) => x.season === s);
+                      setSeason(s);
+                      setEpisode(ep.episode);
+                      if (playing) start(translator, s, ep.episode);
+                    }}
+                  >
+                    {[...new Set(episodes.map((e) => e.season))].map((s) => (
+                      <option key={s} value={s}>
+                        Сезон {s}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {!!episodes.length && (
+              <section className="episodes">
+                <div className="section-title">
+                  <h2>Серии</h2>
+                  <span className="quiet-label">
+                    {episodes.filter((e) => e.season === season).length} в
+                    сезоне
+                  </span>
+                </div>
+                <div className="episode-grid">
+                  {episodes
+                    .filter((e) => e.season === season)
+                    .map((e) => (
+                      <button
+                        key={e.episode}
+                        className={episode === e.episode ? "active" : ""}
+                        onClick={() => {
+                          setEpisode(e.episode);
+                          start(translator, season, e.episode);
+                        }}
+                      >
+                        <Play
+                          size={12}
+                          fill={episode === e.episode ? "currentColor" : "none"}
+                        />
+                        {e.episode}
+                      </button>
+                    ))}
+                </div>
+              </section>
+            )}
+            <section className="about">
+              <h2>Об истории</h2>
+              <p>{item.description || "Описание пока недоступно."}</p>
+              <dl>
+                {item.metadata.map((m) => (
+                  <div key={m.label}>
+                    <dt>{m.label}</dt>
+                    <dd>{m.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <a
+                className="source-link"
+                href={"https://rezka.fi" + item.path}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={16} /> Открыть на Rezka
+              </a>
+            </section>
+            {!!item.comments?.length && (
+              <section className="comments">
+                <h2>Отзывы</h2>
+                {item.comments.map((c, i) => (
+                  <article key={i}>
+                    <strong>{c.author || "Зритель"}</strong>
+                    <p>{c.text}</p>
+                  </article>
+                ))}
+              </section>
+            )}
+            {!!item.related?.length && (
+              <section className="section related">
+                <h2>Ещё одна история?</h2>
+                <div className="rail">
+                  {item.related.map((c) => (
+                    <Card
+                      key={c.id}
+                      item={c}
+                      open={open}
+                      favorite={favorite}
+                      saved={false}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Video({
+  streams,
+  subtitle,
+  resume,
+  poster,
+  onProgress,
+  onEnded,
+  onError,
+}) {
+  const video = useRef(null),
+    [quality, setQuality] = useState(
+      streams.find((s) => s.quality === "720p")?.quality ||
+        streams.at(-1)?.quality ||
+        "",
+    ),
+    [speed, setSpeed] = useState(1),
+    [backup, setBackup] = useState(0),
+    position = useRef(resume?.time || 0),
+    lastSave = useRef(0),
+    hls = useRef(null),
+    callbacks = useRef({ onProgress, onEnded, onError });
+  callbacks.current = { onProgress, onEnded, onError };
+  const selected = streams.find((s) => s.quality === quality) || streams[0],
+    url = selected?.urls[backup] || selected?.urls[0];
+  useEffect(() => {
+    let cancelled = false;
+    const v = video.current;
+    if (!url) return;
+    function save() {
+      if (v.currentTime > 0 && Number.isFinite(v.duration))
+        callbacks.current.onProgress({
+          time: v.currentTime,
+          duration: v.duration,
+        });
+    }
+    function ready() {
+      v.playbackRate = speed;
+      if (position.current > 0 && position.current < v.duration - 5)
+        v.currentTime = position.current;
+      v.play().catch(() => {});
+    }
+    function time() {
+      position.current = v.currentTime;
+      if (Date.now() - lastSave.current > 5000) {
+        save();
+        lastSave.current = Date.now();
+      }
+    }
+    function failure() {
+      if (selected.urls.length > backup + 1) {
+        setBackup((n) => n + 1);
+      } else
+        callbacks.current.onError(
+          "Не удалось воспроизвести поток. Попробуй другую озвучку или качество.",
+        );
+    }
+    v.addEventListener("loadedmetadata", ready);
+    v.addEventListener("timeupdate", time);
+    v.addEventListener("pause", save);
+    v.addEventListener("error", failure);
+    v.addEventListener("ended", callbacks.current.onEnded);
+    window.addEventListener("pagehide", save);
+    if (
+      v.canPlayType("application/vnd.apple.mpegurl") ||
+      !url.includes(".m3u8")
+    )
+      v.src = url;
+    else
+      import("hls.js")
+        .then(({ default: Hls }) => {
+          if (cancelled) return;
+          if (!Hls.isSupported()) {
+            failure();
+            return;
+          }
+          const player = new Hls();
+          hls.current = player;
+          player.loadSource(url);
+          player.attachMedia(v);
+          player.on(Hls.Events.ERROR, (_, d) => {
+            if (d.fatal) failure();
+          });
+        })
+        .catch(() => {
+          if (!cancelled) failure();
+        });
+    return () => {
+      cancelled = true;
+      save();
+      window.removeEventListener("pagehide", save);
+      v.removeEventListener("loadedmetadata", ready);
+      v.removeEventListener("timeupdate", time);
+      v.removeEventListener("pause", save);
+      v.removeEventListener("error", failure);
+      v.removeEventListener("ended", callbacks.current.onEnded);
+      hls.current?.destroy();
+      hls.current = null;
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [url]);
+  const subtitles =
+    typeof subtitle === "string"
+      ? [...subtitle.matchAll(/\[([^\]]+)\](https:\/\/[^,]+)(?:,|$)/g)].filter(
+          (m) => /\.vtt(?:\?|$)/.test(m[2]),
+        )
+      : [];
+  return (
+    <>
+      <video
+        ref={video}
+        controls
+        playsInline
+        poster={poster}
+        crossOrigin="anonymous"
+        aria-label="Видеоплеер"
+      >
+        {subtitles.map((m, i) => (
+          <track
+            key={m[2]}
+            kind="subtitles"
+            src={m[2]}
+            label={m[1]}
+            srcLang={/^рус/i.test(m[1]) ? "ru" : `und`}
+          />
+        ))}
+      </video>
+      <div className="video-controls">
+        <label>
+          Качество
+          <select
+            value={quality}
+            onChange={(e) => {
+              setBackup(0);
+              setQuality(e.target.value);
+            }}
+          >
+            {streams.map((s) => (
+              <option key={s.quality}>{s.quality}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Скорость
+          <select
+            value={speed}
+            onChange={(e) => {
+              const s = Number(e.target.value);
+              setSpeed(s);
+              video.current.playbackRate = s;
+            }}
+          >
+            {[0.75, 1, 1.25, 1.5, 2].map((s) => (
+              <option key={s} value={s}>
+                {s}×
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<App />);
+if ("serviceWorker" in navigator && import.meta.env.PROD)
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("/sw.js").catch(() => {}),
+  );

@@ -1,0 +1,25 @@
+name: rezka-pocket
+services:
+  pocket:
+    image: rezka-pocket:release
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5173
+      POCKET_OWNER_EMAIL: ${POCKET_OWNER_EMAIL:?Set owner email in .env}
+    volumes:
+      - pocket_data:/app/.data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/api/session').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+volumes:
+  pocket_data:

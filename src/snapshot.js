@@ -1,0 +1,121 @@
+// Public catalog snapshot observed on rezka.fi, 27 November 2026. Preview only.
+const rows = [
+  [
+    "92987",
+    "Животные",
+    "films/thriller/92987-zhivotnye-2026-latest.html",
+    "2026/10/6/hddb278bca64dtr37q33t.jpg",
+    "2026, США, Триллеры",
+  ],
+  [
+    "92793",
+    "Глубина",
+    "series/drama/92793-glubina-2026.html",
+    "2026/9/28/ae2c88fd36bb5wq45s28e.jpg",
+    "2026, Канада, Драмы",
+  ],
+  [
+    "92451",
+    "Кэрри",
+    "series/horror/92451-kerri-2026-latest.html",
+    "2026/9/23/h0f7c49f68153td96q57i.jpg",
+    "2026, Канада, Ужасы",
+  ],
+  [
+    "90981",
+    "Натиск",
+    "films/action/90981-natisk-2026-latest.html",
+    "2026/7/11/vec51a47c91d8hd15j28z.jpg",
+    "2026, США, Боевики",
+  ],
+  [
+    "92382",
+    "Убить Джеки",
+    "series/action/92382-ubit-dzheki-2026-latest.html",
+    "2026/9/24/g9ee39df64ad4xd35i46a.jpg",
+    "2026, Великобритания, Боевики",
+  ],
+  [
+    "92276",
+    "К востоку от Эдема",
+    "series/drama/92276-k-vostoku-ot-edema-2026-latest.html",
+    "2026/9/3/m8ca85f3aa77aas97a45j.jpg",
+    "2026, США, Драмы",
+  ],
+  [
+    "87789",
+    "Человек-паук: Новый день",
+    "films/fiction/87789-chelovek-pauk-novyy-den-2026-latest.html",
+    "2026/8/26/k5480e6287dc5vm50a85u.jpg",
+    "2026, США, Фантастика",
+  ],
+  [
+    "91762",
+    "Восставший",
+    "films/action/91762-vosstavshiy-2026-latest.html",
+    "2026/8/7/fdd882460f62azp89v57j.jpg",
+    "2026, Великобритания, Боевики",
+  ],
+  [
+    "93278",
+    "Увидеть всё",
+    "films/documentary/93278-uvidet-vse-2026-latest.html",
+    "2026/10/20/f5f434bac8bf0et18a96r.jpg",
+    "2026, США, Документальные",
+  ],
+  [
+    "92244",
+    "Плетёный муж",
+    "films/fantasy/92244-pletenyy-muzh-2026-latest.html",
+    "2026/11/5/jf79efbb4b25cew46w13v.jpg",
+    "2026, США, Фэнтези",
+  ],
+  [
+    "94180",
+    "Комариный кубок",
+    "films/drama/94180-komarinyy-kubok-2026-latest.html",
+    "2026/11/25/g855bb9537bb2zi23s25x.jpg",
+    "2026, США, Драмы",
+  ],
+  [
+    "91398",
+    "Бегущий по лезвию 2099",
+    "series/fiction/91398-beguschiy-po-lezviyu-2099-2026-latest.html",
+    "2026/10/27/qb3577700435dcy76v59c.jpg",
+    "2026, США, Фантастика",
+  ],
+];
+export const snapshot = rows.map(([id, title, path, poster, meta]) => ({
+  id,
+  title,
+  path: "/" + path,
+  poster: "https://static.hdrezka.ac/i/" + poster,
+  meta,
+  kind: path.split("/")[0],
+}));
+export const below = {
+  ...snapshot[1],
+  original: "Below",
+  description:
+    "Кэлвин Пенни — рыбак из прибрежного городка на Ньюфаундленде, которого преследуют воспоминания о необъяснимой гибели отца. Вместе с морским исследователем Фондой Ховандер он пытается разобраться в серии странных происшествий. Но океан скрывает куда более мрачные тайны.",
+  metadata: [
+    { label: "Рейтинги", value: "IMDb: 6.2 · Кинопоиск: 6.27" },
+    { label: "Жанр", value: "Драмы, Ужасы, Детективы, Триллеры" },
+    { label: "Время", value: "50 мин." },
+    { label: "Возраст", value: "18+" },
+  ],
+  translators: [
+    { id: 56, title: "Дубляж" },
+    { id: 565, title: "TVShows" },
+    { id: 1, title: "LostFilm" },
+    { id: 238, title: "Оригинал (+субтитры)" },
+  ],
+  episodes: Array.from({ length: 6 }, (_, i) => ({
+    season: 1,
+    episode: i + 1,
+    title: `Серия ${i + 1}`,
+  })),
+  related: snapshot.filter((c) => c.id !== "92793"),
+  player: null,
+  comments: [],
+};

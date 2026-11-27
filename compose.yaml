@@ -1,0 +1,35 @@
+services:
+  pocket:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - pocket_data:/app/.data
+    expose:
+      - "5173"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5173
+      POCKET_OWNER_EMAIL: ${POCKET_OWNER_EMAIL:?Set your Rezka email in .env}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      POCKET_DOMAIN: ${POCKET_DOMAIN:?Set POCKET_DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - pocket
+volumes:
+  pocket_data:
+  caddy_data:
+  caddy_config:
