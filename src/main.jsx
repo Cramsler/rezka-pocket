@@ -164,6 +164,7 @@ function App({ session, setSession }) {
     return () => {
       importRequest.current?.abort();
       importRequest.current = null;
+      setImporting(false);
     };
   }, [scope, session?.authenticated, online]);
   function claimLegacy() {

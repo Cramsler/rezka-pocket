@@ -19,7 +19,7 @@ export function mergeHistory(current, incoming) {
     if (
       !existing ||
       (existing.source === "rezka" &&
-        (item.source !== "rezka" || item.updated > existing.updated))
+        (item.source !== "rezka" || item.updated >= existing.updated))
     )
       entries.set(item.id, item);
     else if (

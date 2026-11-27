@@ -51,6 +51,7 @@ test("merging imports preserves PWA progress and deduplicates titles", () => {
     mergeHistory([other], [{ ...other, episode: 3, updated: 9 }])[0].episode,
     3,
   );
+  assert.equal(mergeHistory([other], [{ ...other, episode: 4 }])[0].episode, 4);
 });
 test("libraries are separated by account and do not silently claim legacy data", () => {
   const saved = globalThis.localStorage,
