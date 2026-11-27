@@ -236,14 +236,8 @@ app.get("/api/discover", async (req, res) => {
       /* Navigation remains available if the source slider fails. */
     }
   }
-  let popular = [];
-  try {
-    popular = parsePage(await upstream("/?filter=popular", jar)).items;
-  } catch {
-    /* Keep new releases available if the popular catalog fails. */
-  }
   await saveJar(req, jar);
-  res.json({ featured: page.featured, popular, navigation: page.navigation });
+  res.json({ featured: page.featured, navigation: page.navigation });
 });
 
 app.get("/api/catalog", async (req, res) => {

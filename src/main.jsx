@@ -21,10 +21,15 @@ import {
   Volume2,
   MonitorPlay,
   Compass,
+  Maximize,
 } from "lucide-react";
 import { snapshot, below } from "./snapshot";
 import { read, write, compact, historyKey } from "./storage";
-import { selectStream, selectTranslator } from "./playback";
+import {
+  selectStream,
+  selectTranslator,
+  enterVideoFullscreen,
+} from "./playback";
 import { libraryKey, readLibrary, mergeHistory } from "./library";
 import { catalogPath, emptyFilters } from "./catalog";
 import { FeaturedSlider, CatalogFilters } from "./Discovery";
@@ -208,7 +213,7 @@ function App({ session, setSession }) {
   }, [toast]);
   useEffect(() => {
     if (preview) {
-      setDiscovery({ featured: snapshot, popular: snapshot, navigation: [] });
+      setDiscovery({ featured: snapshot, navigation: [] });
       return;
     }
     if (!session?.authenticated) return;
@@ -680,9 +685,10 @@ function App({ session, setSession }) {
                     <Skeleton />
                   ) : (
                     <FeaturedSlider
+                      paused={!!detail || detailBusy}
                       discovery={discovery}
                       renderItem={(item) => (
-                        <Hero
+                        <Card
                           item={item}
                           open={open}
                           saved={favorites.some((c) => c.id === item.id)}
@@ -1139,55 +1145,6 @@ function Card({ item, open, favorite, saved, progress }) {
       </button>
       <p>{item.meta || item.badge || "Сохранено в библиотеку"}</p>
     </article>
-  );
-}
-function Hero({ item, open, favorite, saved }) {
-  return (
-    <section className="hero">
-      <img className="hero-bg" src={item.poster} alt="" />
-      <div className="hero-grain" />
-      <div className="hero-copy">
-        <span className="hero-kicker">
-          <span /> ВЫБОР ДЛЯ ВЕЧЕРА
-        </span>
-        <div className="hero-info">
-          <span>
-            {{
-              films: "Фильм",
-              series: "Сериал",
-              cartoons: "Мультфильм",
-              animation: "Аниме",
-            }[item.kind] || "Кино"}
-          </span>
-          <i /> <span>{item.meta?.split(",")[0]}</span>
-          <i />
-          <span>{item.meta?.split(",").at(-1)?.trim()}</span>
-        </div>
-        <h1>{item.title}</h1>
-        <p>{item.badge || item.meta}</p>
-        <div className="hero-buttons">
-          <button className="primary" onClick={() => open(item)}>
-            <Play size={18} fill="currentColor" /> Смотреть
-          </button>
-          <button
-            className="hero-save"
-            onClick={() => favorite(item)}
-            aria-label={saved ? "Убрать из закладок" : "Добавить в закладки"}
-          >
-            {saved ? <Check size={21} /> : <Bookmark size={21} />}
-          </button>
-        </div>
-      </div>
-      <div className="hero-poster">
-        <img src={item.poster} alt="" />
-        <span>
-          НОВАЯ ИСТОРИЯ
-          <br />
-          <b>ТВОЙ ВЕЧЕР</b>
-        </span>
-      </div>
-      <span className="hero-word">POCKET CINEMA</span>
-    </section>
   );
 }
 function Empty({ icon: Icon, title, text }) {
@@ -1702,6 +1659,7 @@ function Video({
 }) {
   const video = useRef(null),
     [speed, setSpeed] = useState(1),
+    [fullscreenError, setFullscreenError] = useState(""),
     [fallback, setFallback] = useState({ quality, index: 0 }),
     position = useRef(resume?.time || 0),
     lastSave = useRef(0),
@@ -1834,7 +1792,27 @@ function Video({
             ))}
           </select>
         </label>
+        <button
+          className="fullscreen-button"
+          onClick={async () => {
+            setFullscreenError("");
+            try {
+              await enterVideoFullscreen(video.current);
+            } catch {
+              setFullscreenError(
+                "Не удалось открыть полный экран. Дождись начала видео и попробуй ещё раз.",
+              );
+            }
+          }}
+        >
+          <Maximize size={20} /> На весь экран
+        </button>
       </div>
+      {fullscreenError && (
+        <p className="fullscreen-error" role="status">
+          {fullscreenError}
+        </p>
+      )}
     </>
   );
 }

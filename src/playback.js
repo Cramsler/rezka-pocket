@@ -6,6 +6,15 @@ export function selectStream(streams, preferredQuality) {
   );
 }
 
+export async function enterVideoFullscreen(video) {
+  // iPhone uses its native media fullscreen instead of the document API.
+  if (typeof video?.webkitEnterFullscreen === "function")
+    return video.webkitEnterFullscreen();
+  if (typeof video?.requestFullscreen === "function")
+    return video.requestFullscreen();
+  throw new Error("Полноэкранный режим недоступен в этом браузере");
+}
+
 export function selectTranslator(translators, saved, fallback) {
   if (translators.some((t) => t.id === saved?.translator))
     return saved.translator;

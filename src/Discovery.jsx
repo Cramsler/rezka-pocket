@@ -1,90 +1,109 @@
-import React, { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  Pause,
+  Play,
+} from "lucide-react";
 
-export function FeaturedSlider({ discovery, renderItem }) {
-  const [group, setGroup] = useState("featured"),
-    [active, setActive] = useState(0);
-  const track = useRef(null);
-  const items = (discovery?.[group] || []).slice(0, 16);
-  function selectGroup(value) {
-    setGroup(value);
-    setActive(0);
-    track.current?.scrollTo({ left: 0 });
-  }
-  function slide(index) {
-    track.current?.scrollTo({
-      left:
-        Math.max(0, Math.min(items.length - 1, index)) *
-        track.current.clientWidth,
-      behavior: "smooth",
+export function FeaturedSlider({ discovery, renderItem, paused }) {
+  const track = useRef(null),
+    interactionUntil = useRef(0);
+  const [automatic, setAutomatic] = useState(
+      () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+    [hovered, setHovered] = useState(false),
+    [focused, setFocused] = useState(false);
+  const items = discovery?.featured || [];
+  function slide(direction) {
+    const el = track.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const first = el.firstElementChild,
+      second = first?.nextElementSibling;
+    const stride = second
+      ? second.offsetLeft - first.offsetLeft
+      : el.clientWidth;
+    const step =
+      Math.max(1, Math.floor((el.clientWidth + 16) / stride)) * stride;
+    const max = el.scrollWidth - el.clientWidth;
+    const end = direction > 0 ? el.scrollLeft >= max - 2 : el.scrollLeft <= 2;
+    el.scrollTo({
+      left: end
+        ? direction > 0
+          ? 0
+          : max
+        : Math.max(0, Math.min(max, el.scrollLeft + direction * step)),
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
     });
   }
-  if (!discovery?.featured?.length && !discovery?.popular?.length) return null;
+  useEffect(() => {
+    if (!automatic || paused || hovered || focused || items.length < 2) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && Date.now() >= interactionUntil.current) slide(1);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [automatic, paused, hovered, focused, items.length]);
+  if (!items.length) return null;
   return (
-    <section className="featured-slider" aria-label="Новинки и популярное">
+    <section
+      className="featured-slider"
+      aria-label="Новые фильмы и сериалы"
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") setHovered(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") setHovered(false);
+      }}
+      onFocusCapture={(e) => setFocused(e.target.matches(":focus-visible"))}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
+      }}
+      onPointerDown={() => {
+        interactionUntil.current = Date.now() + 6000;
+      }}
+      onWheel={() => {
+        interactionUntil.current = Date.now() + 6000;
+      }}
+    >
       <div className="section-title slider-toolbar">
-        <div className="segmented" role="group" aria-label="Витрина">
-          <button
-            aria-pressed={group === "featured"}
-            onClick={() => selectGroup("featured")}
-          >
-            Новинки
-          </button>
-          <button
-            aria-pressed={group === "popular"}
-            onClick={() => selectGroup("popular")}
-          >
-            Популярное
-          </button>
-        </div>
+        <h2>Новое на Rezka</h2>
         <div className="slider-controls">
-          <span aria-live="polite">
-            {items.length ? active + 1 : 0} / {items.length}
-          </span>
           <button
             className="icon-button"
-            aria-label="Предыдущая картина"
-            disabled={!active}
-            onClick={() => slide(active - 1)}
+            aria-label={
+              automatic ? "Остановить автопрокрутку" : "Включить автопрокрутку"
+            }
+            aria-pressed={automatic}
+            onClick={() => setAutomatic((v) => !v)}
+          >
+            {automatic ? <Pause size={18} /> : <Play size={18} />}
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Предыдущие картины"
+            onClick={() => slide(-1)}
           >
             <ChevronLeft size={20} />
           </button>
           <button
             className="icon-button"
-            aria-label="Следующая картина"
-            disabled={active >= items.length - 1}
-            onClick={() => slide(active + 1)}
+            aria-label="Следующие картины"
+            onClick={() => slide(1)}
           >
             <ChevronRight size={20} />
           </button>
         </div>
       </div>
-      <div
-        className="featured-track"
-        ref={track}
-        onScroll={(e) =>
-          setActive(
-            Math.round(
-              e.currentTarget.scrollLeft / e.currentTarget.clientWidth,
-            ),
-          )
-        }
-      >
-        {items.map((item, i) => (
-          <div
-            key={item.id}
-            className="featured-slide"
-            role="group"
-            aria-label={`${i + 1} из ${items.length}`}
-            inert={i !== active ? true : undefined}
-          >
+      <div className="featured-track" ref={track}>
+        {items.map((item) => (
+          <div key={item.id} className="featured-slide">
             {renderItem(item)}
           </div>
         ))}
       </div>
-      {!items.length && (
-        <p className="muted">Этот раздел временно недоступен на Rezka.</p>
-      )}
     </section>
   );
 }
