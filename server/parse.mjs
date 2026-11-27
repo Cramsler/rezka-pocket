@@ -189,6 +189,71 @@ export function streamsFrom(value) {
   }
   return out;
 }
+export function parseHistory(html, now = new Date()) {
+  const $ = load(html);
+  const recognized =
+    $("#videosaves-list").length > 0 ||
+    /Продолжить просмотр/.test($("h1").text());
+  const seen = new Set();
+  const today = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const items = $(".b-videosaves__list_item[id]")
+    .toArray()
+    .flatMap((el) => {
+      const row = $(el),
+        link = row.find(".td.title a").first();
+      let path;
+      try {
+        path = sourcePath(link.attr("href"));
+      } catch {
+        return [];
+      }
+      const id = path.match(/\/(\d+)-/)?.[1],
+        title = clean(link.text());
+      if (!id || !title || seen.has(id)) return [];
+      seen.add(id);
+      const info = row.find(".td.info").clone();
+      info.find(".info-holder").remove();
+      const text = clean(info.text()),
+        episode = text.match(
+          /^(\d+)\s+сезон\s+(\d+)\s+серия\s*(?:\((.*?)\))?/i,
+        );
+      const date = clean(row.find(".td.date").text()),
+        parts = date.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+      const updated = /^сегодня$/i.test(date)
+        ? today
+        : /^вчера$/i.test(date)
+          ? today - 86400000
+          : parts
+            ? Date.UTC(+parts[3], +parts[2] - 1, +parts[1])
+            : 0;
+      return [
+        {
+          id,
+          path,
+          title,
+          kind: path.split("/")[1],
+          poster: imageUrl(link.attr("data-cover_url")),
+          meta: [clean(row.find(".td.title small").text()), text]
+            .filter(Boolean)
+            .join(" · "),
+          season: episode ? Number(episode[1]) : 0,
+          episode: episode ? Number(episode[2]) : 0,
+          translatorName: episode ? clean(episode[3]) : text,
+          time: null,
+          duration: null,
+          updated,
+          source: "rezka",
+          sourceDate: date,
+        },
+      ];
+    });
+  return { recognized, items };
+}
+
 export function parseDetail(html, path) {
   const $ = load(html),
     info = playerInfo(html);

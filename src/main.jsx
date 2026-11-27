@@ -24,7 +24,8 @@ import {
 } from "lucide-react";
 import { snapshot, below } from "./snapshot";
 import { read, write, compact, historyKey } from "./storage";
-import { selectStream } from "./playback";
+import { selectStream, selectTranslator } from "./playback";
+import { libraryKey, readLibrary, mergeHistory } from "./library";
 import "./style.css";
 
 const kinds = [
@@ -54,9 +55,34 @@ async function api(url, body, signal) {
     });
   return data;
 }
-function App() {
-  const [session, setSession] = useState(null),
-    [preview, setPreview] = useState(false),
+function Pocket() {
+  const [session, setSession] = useState(null);
+  function changeSession(value) {
+    write("lastAccount", value.authenticated ? value.accountId : null);
+    setSession(value);
+  }
+  useEffect(() => {
+    api("session")
+      .then(changeSession)
+      .catch(() =>
+        setSession({
+          authenticated: false,
+          accountId: !navigator.onLine ? read("lastAccount", null) : null,
+        }),
+      );
+  }, []);
+  return (
+    <App
+      key={session?.accountId || "anonymous"}
+      session={session}
+      setSession={changeSession}
+    />
+  );
+}
+
+function App({ session, setSession }) {
+  const scope = session?.accountId || "preview";
+  const [preview, setPreview] = useState(false),
     [tab, setTab] = useState("home"),
     [kind, setKind] = useState(""),
     [sort, setSort] = useState("last"),
@@ -68,18 +94,23 @@ function App() {
     [error, setError] = useState(""),
     [detail, setDetail] = useState(null),
     [detailBusy, setDetailBusy] = useState(false),
-    [favorites, setFavorites] = useState(() => read("favorites", [])),
-    [history, setHistory] = useState(() => read("history", [])),
+    [favorites, setFavorites] = useState(() => readLibrary(scope).favorites),
+    [history, setHistory] = useState(() => readLibrary(scope).history),
+    [importing, setImporting] = useState(false),
+    [legacyAvailable, setLegacyAvailable] = useState(
+      () =>
+        !!session?.accountId &&
+        !read("legacyAssignedTo", null) &&
+        (read("history", []).length > 0 || read("favorites", []).length > 0),
+    ),
     [toast, setToast] = useState(""),
     [online, setOnline] = useState(navigator.onLine),
     [install, setInstall] = useState(null),
     [retry, setRetry] = useState(0);
   const detailRequest = useRef(0),
-    lastFocus = useRef(null);
+    lastFocus = useRef(null),
+    importRequest = useRef(null);
   useEffect(() => {
-    api("session")
-      .then(setSession)
-      .catch(() => setSession({ authenticated: false }));
     const on = () => setOnline(navigator.onLine),
       prompt = (e) => {
         e.preventDefault();
@@ -94,6 +125,67 @@ function App() {
       removeEventListener("beforeinstallprompt", prompt);
     };
   }, []);
+  async function importHistory() {
+    if (!session?.authenticated || !session.accountId || importRequest.current)
+      return;
+    const controller = new AbortController();
+    importRequest.current = controller;
+    setImporting(true);
+    try {
+      const result = await api("history", null, controller.signal);
+      if (controller.signal.aborted) return;
+      setHistory((current) => {
+        const next = mergeHistory(current, result.items);
+        if (write(libraryKey(scope, "history"), next)) {
+          write(libraryKey(scope, "historyImported"), true);
+          setToast(
+            `История Rezka загружена: ${result.items.length} сохранений`,
+          );
+        } else setToast("Не хватает места для сохранения истории");
+        return next;
+      });
+    } catch (e) {
+      if (e.name !== "AbortError") setToast(e.message);
+    } finally {
+      if (importRequest.current === controller) {
+        setImporting(false);
+        importRequest.current = null;
+      }
+    }
+  }
+  useEffect(() => {
+    if (
+      session?.authenticated &&
+      online &&
+      !history.length &&
+      !read(libraryKey(scope, "historyImported"), false)
+    )
+      importHistory();
+    return () => {
+      importRequest.current?.abort();
+      importRequest.current = null;
+    };
+  }, [scope, session?.authenticated, online]);
+  function claimLegacy() {
+    const nextHistory = mergeHistory(history, read("history", []));
+    const nextFavorites = [
+      ...new Map(
+        [...favorites, ...read("favorites", [])].map((item) => [item.id, item]),
+      ).values(),
+    ];
+    if (
+      !write(libraryKey(scope, "history"), nextHistory) ||
+      !write(libraryKey(scope, "favorites"), nextFavorites)
+    ) {
+      setToast("Не удалось сохранить библиотеку");
+      return;
+    }
+    write("legacyAssignedTo", scope);
+    setHistory(nextHistory);
+    setFavorites(nextFavorites);
+    setLegacyAvailable(false);
+    setToast("Прежняя библиотека перенесена в этот аккаунт");
+  }
   useEffect(() => {
     const t = setTimeout(() => setSearch(query.trim()), 350);
     return () => clearTimeout(t);
@@ -136,11 +228,11 @@ function App() {
     api("catalog?path=" + encodeURIComponent(path), null, controller.signal)
       .then((d) => {
         setData(d);
-        write("catalog:" + path, d);
+        write(libraryKey(scope, "catalog:" + path), d);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
-        const cached = read("catalog:" + path, null);
+        const cached = read(libraryKey(scope, "catalog:" + path), null);
         if (cached) setData(cached);
         else setData(null);
         setError(e.message);
@@ -200,10 +292,10 @@ function App() {
         : await api("detail?path=" + encodeURIComponent(item.path));
       if (request !== detailRequest.current) return;
       setDetail(d);
-      write("detail:" + item.id, d);
+      write(libraryKey(scope, "detail:" + item.id), d);
     } catch (e) {
       if (request !== detailRequest.current) return;
-      const cached = read("detail:" + item.id, null);
+      const cached = read(libraryKey(scope, "detail:" + item.id), null);
       if (cached && !online) setDetail(cached);
       else {
         setToast(e.message);
@@ -222,7 +314,8 @@ function App() {
     const next = exists
       ? favorites.filter((c) => c.id !== item.id)
       : [compact(item), ...favorites];
-    if (!write("favorites", next)) setToast("Не хватает места для сохранения");
+    if (!write(libraryKey(scope, "favorites"), next))
+      setToast("Не хватает места для сохранения");
     setFavorites(next);
     setToast(exists ? "Убрано из закладок" : "Добавлено в закладки");
   }
@@ -231,8 +324,8 @@ function App() {
       const next = [
         { ...compact(item), ...state, updated: Date.now() },
         ...prev.filter((c) => c.id !== item.id),
-      ].slice(0, 150);
-      write("history", next);
+      ];
+      write(libraryKey(scope, "history"), next);
       return next;
     });
   }
@@ -416,6 +509,34 @@ function App() {
                   ? "Всё, что хочется посмотреть."
                   : "Возвращайся к тому самому моменту."}
               </p>
+              {tab === "history" && session?.authenticated && (
+                <div className="history-import">
+                  <button
+                    className="secondary"
+                    disabled={importing || !online}
+                    onClick={importHistory}
+                  >
+                    <Download size={17} />
+                    {importing
+                      ? "Импортируем историю…"
+                      : "Импортировать из Rezka"}
+                  </button>
+                  <p className="muted">
+                    Из раздела «Досмотреть». Просмотры в Pocket сохраняются.
+                  </p>
+                </div>
+              )}
+              {legacyAvailable && (
+                <div className="legacy-library">
+                  <p>
+                    В этом браузере есть библиотека прежней версии. Перенеси её,
+                    если это твои просмотры и закладки.
+                  </p>
+                  <button className="text-button" onClick={claimLegacy}>
+                    Перенести в этот аккаунт
+                  </button>
+                </div>
+              )}
               {(tab === "saved" ? favorites : history).length ? (
                 <div className="grid">
                   {(tab === "saved" ? favorites : history).map((c) => (
@@ -532,7 +653,11 @@ function App() {
                                 {c.season
                                   ? `${c.season} сезон · ${c.episode} серия`
                                   : "Фильм"}{" "}
-                                · {Math.floor((c.time || 0) / 60)} мин.
+                                {Number.isFinite(c.time)
+                                  ? `· ${Math.floor(c.time / 60)} мин.`
+                                  : c.source === "rezka"
+                                    ? "· Из Rezka"
+                                    : ""}
                               </small>
                               <i
                                 style={{
@@ -987,10 +1112,11 @@ function Detail({
 }) {
   const savedProgress = history.find((c) => c.id === item?.id),
     [translator, setTranslator] = useState(
-      savedProgress?.translator ||
-        item?.player?.translator ||
-        item?.translators?.[0]?.id ||
-        0,
+      selectTranslator(
+        item?.translators || [],
+        savedProgress,
+        item?.player?.translator,
+      ),
     ),
     [season, setSeason] = useState(
       savedProgress?.season ||
@@ -1542,7 +1668,7 @@ function Video({
   );
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<Pocket />);
 if ("serviceWorker" in navigator && import.meta.env.PROD)
   window.addEventListener("load", () =>
     navigator.serviceWorker.register("/sw.js").catch(() => {}),

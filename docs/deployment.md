@@ -23,11 +23,11 @@ On `main`, a successful run also deploys when the repository variable `DEPLOY_EN
 
 Repository variables:
 
-| Name | Value |
-| --- | --- |
-| `DEPLOY_HOST` | `194.147.33.235` |
-| `DEPLOY_PORT` | `22` |
-| `DEPLOY_USER` | `root` |
+| Name             | Value                     |
+| ---------------- | ------------------------- |
+| `DEPLOY_HOST`    | `194.147.33.235`          |
+| `DEPLOY_PORT`    | `22`                      |
+| `DEPLOY_USER`    | `root`                    |
 | `DEPLOY_ENABLED` | `true` after server setup |
 
 Repository secrets:
@@ -56,3 +56,5 @@ Avoid `docker compose down -v`: it deletes stored sessions and certificates. Do 
 Adding DNS for this app does not change `nl.cramsler.com`. The port must remain in the app URL while Xray owns 443. Moving both services to the same standard HTTPS port requires a separate, deliberate proxy/VPN routing design.
 
 Users sign in with their own Rezka accounts. Each browser receives its own session cookie; upstream cookies are stored separately on the server. Logout revokes only that session. Local bookmarks and viewing history remain on each device.
+
+Device libraries are scoped by an opaque account ID derived from the Rezka user ID. On login with an empty library, the app imports `/continue/` once; manual imports merge without replacing PWA progress. The source list supplies episodes and voice names, but no exact playback position. Legacy unscoped libraries require an explicit transfer to the current account. Existing sessions without an identifiable source user require a new login.

@@ -1108,6 +1108,22 @@ footer {
   color: #b1b4b3;
   font-size: 0.75rem;
 }
+.history-import {
+  margin: 22px 0;
+}
+.history-import .muted {
+  margin-top: 8px;
+  font-size: 0.8rem;
+}
+.legacy-library {
+  margin: 20px 0;
+  padding: 14px 16px;
+  border: 1px solid #53533b;
+  border-radius: 10px;
+  color: #c6c5ac;
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
 .quality-picker {
   margin: 0 0 18px;
 }

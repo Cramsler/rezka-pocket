@@ -10,7 +10,9 @@ import {
   streamsFrom,
   episodesFrom,
   sourceMessage,
+  parseHistory,
 } from "./parse.mjs";
+import { accountIdentity } from "./account.mjs";
 
 const app = express(),
   production = process.argv.includes("--production");
@@ -127,9 +129,16 @@ async function saveJar(req, jar) {
   req.session.jar = seal(JSON.stringify(jar.serializeSync()));
   await persist();
 }
-app.get("/api/session", (req, res) =>
-  res.json({ authenticated: !!req.session }),
-);
+app.get("/api/session", async (req, res) => {
+  if (!req.session) return res.json({ authenticated: false });
+  if (!req.session.accountId) {
+    const jar = await authenticated(req);
+    req.session.accountId = accountIdentity(jar, key);
+    if (!req.session.accountId) return res.json({ authenticated: false });
+    await persist();
+  }
+  res.json({ authenticated: true, accountId: req.session.accountId });
+});
 const attempts = new Map();
 app.post("/api/login", async (req, res) => {
   const ip = req.ip,
@@ -168,7 +177,13 @@ app.post("/api/login", async (req, res) => {
     throw fail("Rezka не сохранила вход. Попробуй снова.", 401);
   if (req.sid) sessions.delete(req.sid);
   const sid = randomBytes(32).toString("hex");
+  const accountId = accountIdentity(
+    jar,
+    key,
+    `rezka-email:${email.trim().toLowerCase()}`,
+  );
   sessions.set(sid, {
+    accountId,
     expires: Date.now() + 30 * 86400000,
     jar: seal(JSON.stringify(jar.serializeSync())),
   });
@@ -181,13 +196,27 @@ app.post("/api/login", async (req, res) => {
       maxAge: 30 * 86400000,
       path: "/",
     })
-    .json({ authenticated: true });
+    .json({ authenticated: true, accountId });
 });
 app.post("/api/logout", async (req, res) => {
   sessions.delete(req.sid);
   await persist();
   res.clearCookie("pocket_session", { path: "/" }).json({ ok: true });
 });
+app.get("/api/history", async (req, res) => {
+  const jar = await authenticated(req),
+    html = await upstream("/continue/", jar);
+  await saveJar(req, jar);
+  if (parsePage(html).loginRequired)
+    throw fail("Сессия Rezka истекла. Войди снова.", 401);
+  const result = parseHistory(html);
+  if (!result.recognized)
+    throw fail(
+      "Не удалось прочитать раздел «Досмотреть» на Rezka. Попробуй позже.",
+    );
+  res.json({ items: result.items });
+});
+
 app.get("/api/catalog", async (req, res) => {
   const jar = await authenticated(req),
     route = sourcePath(String(req.query.path || "/"));
@@ -254,13 +283,11 @@ app.post("/api/stream", async (req, res) => {
   });
 });
 app.use("/api", (err, req, res, next) => {
-  res
-    .status(err.status || 502)
-    .json({
-      error: err.status
-        ? err.message
-        : "Не удалось связаться с Rezka. Проверь соединение и повтори.",
-    });
+  res.status(err.status || 502).json({
+    error: err.status
+      ? err.message
+      : "Не удалось связаться с Rezka. Проверь соединение и повтори.",
+  });
 });
 if (production) {
   app.use(express.static("dist", { index: false }));
