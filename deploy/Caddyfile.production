@@ -1,4 +1,4 @@
-https://{$POCKET_DOMAIN}:8443 {
+https://{$POCKET_DOMAIN}:8443, https://nl.cramsler.com:8443 {
     tls {
         issuer acme {
             disable_tlsalpn_challenge

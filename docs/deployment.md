@@ -2,7 +2,7 @@
 
 Private repository: https://github.com/Cramsler/rezka-pocket
 
-The existing VPS runs Xray on TCP 443. Pocket uses `https://rezka.cramsler.com:8443`, with HTTP 80 used for ACME certificate validation. Its deployment configuration does not bind TCP 443 or manage the VPN service.
+The existing VPS runs Xray on TCP 443. Pocket uses `https://rezka.cramsler.com:8443`, with `https://nl.cramsler.com:8443` as an immediate-access alias while DNS caches refresh. HTTP 80 handles ACME certificate validation. Its deployment configuration does not bind TCP 443 or manage the VPN service.
 
 ## Server layout
 
