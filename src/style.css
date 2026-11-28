@@ -2029,3 +2029,135 @@ button:disabled {
     gap: 3px;
   }
 }
+.player-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.player-settings label {
+  min-width: 0;
+  padding: 10px 12px 6px;
+  border: 1px solid #34373d;
+  border-radius: 10px;
+  background: #1a1c20;
+  color: #a5aab1;
+  font-size: 0.8rem;
+}
+.player-settings label:only-child {
+  grid-column: 1 / -1;
+}
+.player-settings:has(> label:nth-child(2):last-child) {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+.player-settings select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  border: 0;
+  border-radius: 5px;
+  padding: 6px 22px 6px 0;
+  background-color: transparent;
+  color: #f3f4f6;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+}
+.player-settings select option {
+  background: #1c1e22;
+  color: #f3f4f6;
+}
+.player-settings label:focus-within {
+  border-color: var(--mint);
+}
+.player-settings select:disabled {
+  opacity: 0.55;
+}
+.player .video-controls {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  align-items: center;
+}
+.player .video-controls > label {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.episode-navigation {
+  display: flex;
+  gap: 6px;
+}
+.episode-navigation button {
+  min-height: 46px;
+  min-width: 46px;
+  padding: 8px 12px;
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  color: #d8dce1;
+  background: #ffffff07;
+  border: 1px solid #42464e;
+  border-radius: 9px;
+  font-size: 0.875rem;
+}
+.episode-navigation button:disabled,
+.fullscreen-button:disabled {
+  opacity: 0.35;
+}
+.episodes {
+  margin-top: 20px;
+}
+.episode-grid button.watched:not(.active) {
+  color: #a8c993;
+  border-color: #7b9c654d;
+  background: #95be7510;
+}
+.episode-grid button.watched svg {
+  color: #a8c993;
+}
+@media (max-width: 600px) {
+  .player-settings {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .player-settings label {
+    padding: 9px 8px 4px;
+    font-size: 0.75rem;
+  }
+  .player-settings select {
+    font-size: 0.875rem;
+    padding-right: 18px;
+  }
+  .player .video-controls {
+    gap: 6px;
+    padding: 8px;
+  }
+  .player .video-controls label {
+    font-size: 0.75rem;
+    gap: 3px;
+  }
+  .player .video-controls select {
+    font-size: 0.875rem;
+    padding-left: 4px;
+  }
+  .episode-navigation {
+    gap: 5px;
+  }
+  .episode-navigation button,
+  .player .fullscreen-button {
+    padding: 9px;
+    min-width: 46px;
+  }
+  .episode-navigation button span,
+  .player .fullscreen-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

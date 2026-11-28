@@ -6,6 +6,33 @@ export function selectStream(streams, preferredQuality) {
   );
 }
 
+export const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+export function playbackSpeed(value) {
+  return playbackSpeeds.includes(Number(value)) ? Number(value) : 1;
+}
+
+export function episodeNeighbors(episodes, season, episode) {
+  const ordered = [...episodes].sort(
+    (a, b) => a.season - b.season || a.episode - b.episode,
+  );
+  const index = ordered.findIndex(
+    (e) => e.season === season && e.episode === episode,
+  );
+  return {
+    previous: index > 0 ? ordered[index - 1] : null,
+    next: index >= 0 ? ordered[index + 1] || null : null,
+  };
+}
+
+export function isWatchedEpisode(episode, saved) {
+  return (
+    !!saved?.season &&
+    !!saved?.episode &&
+    (episode.season < saved.season ||
+      (episode.season === saved.season && episode.episode < saved.episode))
+  );
+}
+
 export async function enterVideoFullscreen(video) {
   // iPhone uses its native media fullscreen instead of the document API.
   if (typeof video?.webkitEnterFullscreen === "function")

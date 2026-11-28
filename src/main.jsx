@@ -18,10 +18,10 @@ import {
   RotateCcw,
   ExternalLink,
   Plus,
-  Volume2,
-  MonitorPlay,
   Compass,
   Maximize,
+  SkipBack,
+  SkipForward,
 } from "lucide-react";
 import { snapshot, below } from "./snapshot";
 import { read, write, compact, historyKey } from "./storage";
@@ -29,6 +29,10 @@ import {
   selectStream,
   selectTranslator,
   enterVideoFullscreen,
+  playbackSpeeds,
+  playbackSpeed,
+  episodeNeighbors,
+  isWatchedEpisode,
 } from "./playback";
 import { libraryKey, readLibrary, mergeHistory } from "./library";
 import { catalogPath, emptyFilters } from "./catalog";
@@ -1208,13 +1212,22 @@ function Detail({
       read("quality", "720p"),
     ),
     [playing, setPlaying] = useState(false),
+    [speed, setSpeed] = useState(() => playbackSpeed(read("speed", 1))),
+    [fullscreenError, setFullscreenError] = useState(""),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const dialog = useRef(null),
+    video = useRef(null),
     request = useRef(0),
     usedInitial = useRef(false);
   const availableStreams = stream?.streams || item?.player?.streams || [];
   const selectedStream = selectStream(availableStreams, preferredQuality);
+  const neighbors = episodeNeighbors(episodes, season, episode);
+  function changeSpeed(value) {
+    const next = playbackSpeed(value);
+    setSpeed(next);
+    write("speed", next);
+  }
   useEffect(() => {
     dialog.current?.focus();
     const key = (e) => {
@@ -1262,6 +1275,7 @@ function Detail({
     setLoading(true);
     setPlaying(play);
     setError("");
+    setFullscreenError("");
     setStream(null);
     try {
       const tr = item.translators.find((x) => x.id === Number(t)) || {};
@@ -1325,11 +1339,7 @@ function Detail({
       if (seq === request.current) setLoading(false);
     }
   }
-  function next() {
-    const ix = episodes.findIndex(
-        (x) => x.season === season && x.episode === episode,
-      ),
-      ep = episodes[ix + 1];
+  function goEpisode(ep) {
     if (ep) {
       setSeason(ep.season);
       setEpisode(ep.episode);
@@ -1399,29 +1409,83 @@ function Detail({
                 )}
               </div>
             </div>
-            {availableStreams.length > 0 && (
-              <div className="quality-picker">
-                <span>Качество видео</span>
-                <div role="group" aria-label="Качество видео">
+            <div className="player-settings" aria-label="Настройки просмотра">
+              {!!item.translators.length && (
+                <label>
+                  Озвучка
+                  <select
+                    aria-label="Озвучка"
+                    disabled={loading}
+                    value={translator}
+                    onChange={(e) => {
+                      const t = Number(e.target.value);
+                      setTranslator(t);
+                      if (!preview) start(t, season, episode, true, playing);
+                    }}
+                  >
+                    {item.translators.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!!episodes.length && (
+                <label>
+                  Сезон
+                  <select
+                    aria-label="Сезон"
+                    disabled={loading}
+                    value={season}
+                    onChange={(e) => {
+                      const s = Number(e.target.value),
+                        ep = episodes.find((x) => x.season === s);
+                      if (!ep) return;
+                      setSeason(s);
+                      setEpisode(ep.episode);
+                      if (!preview)
+                        start(translator, s, ep.episode, false, playing);
+                    }}
+                  >
+                    {[...new Set(episodes.map((e) => e.season))]
+                      .sort((a, b) => a - b)
+                      .map((s) => (
+                        <option key={s} value={s}>
+                          Сезон {s}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                Качество
+                <select
+                  aria-label="Качество видео"
+                  disabled={loading || !availableStreams.length}
+                  value={selectedStream?.quality || ""}
+                  onChange={(e) => {
+                    setPreferredQuality(e.target.value);
+                    write("quality", e.target.value);
+                  }}
+                >
+                  {!availableStreams.length && (
+                    <option value="">После загрузки</option>
+                  )}
                   {availableStreams.map((s) => (
-                    <button
-                      key={s.quality}
-                      disabled={loading}
-                      aria-pressed={s.quality === selectedStream?.quality}
-                      onClick={() => {
-                        setPreferredQuality(s.quality);
-                        write("quality", s.quality);
-                      }}
-                    >
+                    <option key={s.quality} value={s.quality}>
                       {s.quality.replace(/<[^>]*>/g, "").trim()}
-                    </button>
+                    </option>
                   ))}
-                </div>
-              </div>
-            )}
+                </select>
+              </label>
+            </div>
             <div className="player" id="watch">
               {stream && playing ? (
                 <Video
+                  videoRef={video}
+                  speed={speed}
+                  onSpeedChange={changeSpeed}
                   key={historyKey(
                     item.id,
                     stream.translator,
@@ -1447,7 +1511,7 @@ function Detail({
                       episode: stream.episode,
                     })
                   }
-                  onEnded={next}
+                  onEnded={() => goEpisode(neighbors.next)}
                   onError={setError}
                 />
               ) : (
@@ -1472,6 +1536,80 @@ function Detail({
                   </span>
                 </div>
               )}
+              <div className="video-controls">
+                <label>
+                  Скорость
+                  <select
+                    aria-label="Скорость"
+                    value={speed}
+                    onChange={(e) => changeSpeed(e.target.value)}
+                  >
+                    {playbackSpeeds.map((s) => (
+                      <option key={s} value={s}>
+                        {s}×
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!!episodes.length && (
+                  <div
+                    className="episode-navigation"
+                    role="group"
+                    aria-label="Переход между сериями"
+                  >
+                    <button
+                      aria-label="Предыдущая серия"
+                      title={
+                        neighbors.previous
+                          ? `Сезон ${neighbors.previous.season}, серия ${neighbors.previous.episode}`
+                          : "Это первая серия"
+                      }
+                      disabled={loading || !neighbors.previous}
+                      onClick={() => goEpisode(neighbors.previous)}
+                    >
+                      <SkipBack size={19} />
+                      <span>Назад</span>
+                    </button>
+                    <button
+                      aria-label="Следующая серия"
+                      title={
+                        neighbors.next
+                          ? `Сезон ${neighbors.next.season}, серия ${neighbors.next.episode}`
+                          : "Это последняя серия"
+                      }
+                      disabled={loading || !neighbors.next}
+                      onClick={() => goEpisode(neighbors.next)}
+                    >
+                      <SkipForward size={19} />
+                      <span>Далее</span>
+                    </button>
+                  </div>
+                )}
+                <button
+                  className="fullscreen-button"
+                  disabled={!stream || !playing || loading}
+                  aria-label="На весь экран"
+                  title="На весь экран"
+                  onClick={async () => {
+                    setFullscreenError("");
+                    try {
+                      await enterVideoFullscreen(video.current);
+                    } catch {
+                      setFullscreenError(
+                        "Не удалось открыть полный экран. Дождись начала видео и попробуй ещё раз.",
+                      );
+                    }
+                  }}
+                >
+                  <Maximize size={20} />
+                  <span>На весь экран</span>
+                </button>
+              </div>
+              {fullscreenError && (
+                <p className="fullscreen-error" role="status">
+                  {fullscreenError}
+                </p>
+              )}
             </div>
             {error && (
               <div className="error-box" role="alert">
@@ -1483,51 +1621,6 @@ function Detail({
                 )}
               </div>
             )}
-            <div className="play-options">
-              {!!item.translators.length && (
-                <label>
-                  <Volume2 size={17} /> Озвучка
-                  <select
-                    aria-label="Озвучка"
-                    value={translator}
-                    onChange={(e) => {
-                      const t = Number(e.target.value);
-                      setTranslator(t);
-                      if (!preview) start(t, season, episode, true, playing);
-                    }}
-                  >
-                    {item.translators.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {!!episodes.length && (
-                <label>
-                  <MonitorPlay size={17} /> Сезон
-                  <select
-                    aria-label="Сезон"
-                    value={season}
-                    onChange={(e) => {
-                      const s = Number(e.target.value),
-                        ep = episodes.find((x) => x.season === s);
-                      setSeason(s);
-                      setEpisode(ep.episode);
-                      if (!preview)
-                        start(translator, s, ep.episode, false, playing);
-                    }}
-                  >
-                    {[...new Set(episodes.map((e) => e.season))].map((s) => (
-                      <option key={s} value={s}>
-                        Сезон {s}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
             {!!episodes.length && (
               <section className="episodes">
                 <div className="section-title">
@@ -1543,16 +1636,29 @@ function Detail({
                     .map((e) => (
                       <button
                         key={e.episode}
-                        className={episode === e.episode ? "active" : ""}
+                        className={[
+                          episode === e.episode ? "active" : "",
+                          isWatchedEpisode(e, savedProgress) ? "watched" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        aria-pressed={episode === e.episode}
+                        aria-label={`Серия ${e.episode}${isWatchedEpisode(e, savedProgress) ? ", просмотрено" : ""}`}
                         onClick={() => {
                           setEpisode(e.episode);
                           start(translator, season, e.episode);
                         }}
                       >
-                        <Play
-                          size={12}
-                          fill={episode === e.episode ? "currentColor" : "none"}
-                        />
+                        {isWatchedEpisode(e, savedProgress) ? (
+                          <Check size={14} />
+                        ) : (
+                          <Play
+                            size={12}
+                            fill={
+                              episode === e.episode ? "currentColor" : "none"
+                            }
+                          />
+                        )}
                         {e.episode}
                       </button>
                     ))}
@@ -1651,6 +1757,9 @@ function Detail({
 }
 
 function Video({
+  videoRef: video,
+  speed,
+  onSpeedChange,
   streams,
   quality,
   subtitle,
@@ -1660,9 +1769,7 @@ function Video({
   onEnded,
   onError,
 }) {
-  const video = useRef(null),
-    [speed, setSpeed] = useState(1),
-    [fullscreenError, setFullscreenError] = useState(""),
+  const rate = useRef(speed),
     [fallback, setFallback] = useState({ quality, index: 0 }),
     position = useRef(resume?.time || 0),
     lastSave = useRef(0),
@@ -1670,6 +1777,13 @@ function Video({
     shouldPlay = useRef(true),
     callbacks = useRef({ onProgress, onEnded, onError });
   callbacks.current = { onProgress, onEnded, onError };
+  rate.current = speed;
+  useEffect(() => {
+    if (video.current) {
+      video.current.defaultPlaybackRate = speed;
+      video.current.playbackRate = speed;
+    }
+  }, [speed]);
   const selected = selectStream(streams, quality),
     backup = fallback.quality === quality ? fallback.index : 0,
     url = selected?.urls[backup] || selected?.urls[0];
@@ -1685,7 +1799,7 @@ function Video({
         });
     }
     function ready() {
-      v.playbackRate = speed;
+      v.playbackRate = rate.current;
       if (position.current > 0 && position.current < v.duration - 5)
         v.currentTime = position.current;
       if (shouldPlay.current) v.play().catch(() => {});
@@ -1709,7 +1823,10 @@ function Video({
     v.addEventListener("timeupdate", time);
     v.addEventListener("pause", save);
     v.addEventListener("error", failure);
-    v.addEventListener("ended", callbacks.current.onEnded);
+    function ended() {
+      callbacks.current.onEnded();
+    }
+    v.addEventListener("ended", ended);
     window.addEventListener("pagehide", save);
     if (
       v.canPlayType("application/vnd.apple.mpegurl") ||
@@ -1744,7 +1861,7 @@ function Video({
       v.removeEventListener("timeupdate", time);
       v.removeEventListener("pause", save);
       v.removeEventListener("error", failure);
-      v.removeEventListener("ended", callbacks.current.onEnded);
+      v.removeEventListener("ended", ended);
       hls.current?.destroy();
       hls.current = null;
       v.removeAttribute("src");
@@ -1761,6 +1878,11 @@ function Video({
     <>
       <video
         ref={video}
+        onRateChange={(e) => {
+          const value = playbackSpeed(e.currentTarget.playbackRate);
+          if (e.currentTarget.readyState > 0 && value !== speed)
+            onSpeedChange(value);
+        }}
         controls
         playsInline
         poster={poster}
@@ -1777,45 +1899,6 @@ function Video({
           />
         ))}
       </video>
-      <div className="video-controls">
-        <label>
-          Скорость
-          <select
-            value={speed}
-            onChange={(e) => {
-              const s = Number(e.target.value);
-              setSpeed(s);
-              video.current.playbackRate = s;
-            }}
-          >
-            {[0.75, 1, 1.25, 1.5, 2].map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="fullscreen-button"
-          onClick={async () => {
-            setFullscreenError("");
-            try {
-              await enterVideoFullscreen(video.current);
-            } catch {
-              setFullscreenError(
-                "Не удалось открыть полный экран. Дождись начала видео и попробуй ещё раз.",
-              );
-            }
-          }}
-        >
-          <Maximize size={20} /> На весь экран
-        </button>
-      </div>
-      {fullscreenError && (
-        <p className="fullscreen-error" role="status">
-          {fullscreenError}
-        </p>
-      )}
     </>
   );
 }
