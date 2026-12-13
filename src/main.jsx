@@ -838,7 +838,6 @@ function App({ session, setSession }) {
                     <div className="search-input">
                       <Search size={21} />
                       <input
-                        autoFocus
                         aria-label="Поиск фильмов и сериалов"
                         placeholder="Название фильма или сериала"
                         value={query}

@@ -3389,6 +3389,69 @@ html[data-theme="light"] .bottom-nav .nav-indicator {
   background: linear-gradient(135deg, #dce8ff, #f8dcec);
   box-shadow: inset 0 1px #fff, 0 3px 12px #5278d51a;
 }
+
+/* Mobile layout fixes */
+@media (max-width: 900px) {
+  .bottom-nav {
+    position: fixed !important;
+    top: auto !important;
+    bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    left: 14px !important;
+    right: 14px !important;
+    z-index: 100;
+  }
+}
+@media (max-width: 600px) {
+  .topbar {
+    top: env(safe-area-inset-top);
+    padding-top: 0;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html[data-theme="light"] .topbar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .topbar > .bottom-nav {
+    position: fixed !important;
+    inset: auto 14px max(10px, env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    max-width: 520px !important;
+    margin-inline: auto !important;
+    z-index: 1000 !important;
+  }
+  .related { min-width: 0; overflow: hidden; }
+  .related .rail {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  .related .rail > * { flex: 0 0 min(68vw, 240px); min-width: 0; }
+  .detail-heading > img {
+    width: clamp(132px, 38vw, 190px);
+    height: auto;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+  }
+  .filter-fields {
+    z-index: 120;
+    background: #191b1f;
+    color: #f1f2f4;
+    border: 1px solid #ffffff24;
+    box-sizing: border-box;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  .filter-fields label { min-width: 0; }
+  .filter-fields select { width: 100%; min-width: 0; }
+  .filter-actions { background: #191b1f; }
+  html[data-theme="light"] .filter-fields,
+  html[data-theme="light"] .filter-actions {
+    color: #30374a;
+    background: #f8faff;
+    border-color: #dce2ec;
+  }
+}
 html[data-theme="light"] .chip:not(.active) {
   color: #59647a;
   background: linear-gradient(145deg, #ffffff, #f2f5fb);
