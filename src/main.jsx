@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Home,
@@ -6,6 +6,8 @@ import {
   Bookmark,
   Clock3,
   UserRound,
+  Sun,
+  Moon,
   Play,
   X,
   ChevronLeft,
@@ -93,6 +95,14 @@ function Pocket() {
 
 function App({ session, setSession }) {
   const scope = session?.accountId || "preview";
+  const [theme, setTheme] = useState(() => {
+    const saved = read("theme", "dark");
+    return saved === "light" ? "light" : "dark";
+  });
+  const navRef = useRef(null);
+  const searchModesRef = useRef(null);
+  const [navIndicator, setNavIndicator] = useState({ x: 0, width: 0 });
+  const [searchModeIndicator, setSearchModeIndicator] = useState({ x: 0, width: 0 });
   const [preview, setPreview] = useState(false),
     [tab, setTab] = useState("home"),
     [kind, setKind] = useState(""),
@@ -125,9 +135,45 @@ function App({ session, setSession }) {
     [online, setOnline] = useState(navigator.onLine),
     [install, setInstall] = useState(null),
     [retry, setRetry] = useState(0);
+  const active = session?.authenticated || preview || !online;
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    write("theme", theme);
+  }, [theme]);
   const detailRequest = useRef(0),
     lastFocus = useRef(null),
     importRequest = useRef(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const selected = nav.querySelector('[aria-current="page"]');
+      if (selected)
+        setNavIndicator({ x: selected.offsetLeft, width: selected.offsetWidth });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [tab, active]);
+  useLayoutEffect(() => {
+    const group = searchModesRef.current;
+    if (!group || tab !== "search") return;
+    const measure = () => {
+      const selected = group.querySelector('button[aria-pressed="true"]');
+      if (!selected) return;
+      const groupRect = group.getBoundingClientRect();
+      const selectedRect = selected.getBoundingClientRect();
+      setSearchModeIndicator({
+        x: selectedRect.left - groupRect.left,
+        width: selectedRect.width,
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [searchMode, tab]);
   useEffect(() => {
     const on = () => setOnline(navigator.onLine),
       prompt = (e) => {
@@ -143,6 +189,28 @@ function App({ session, setSession }) {
       removeEventListener("beforeinstallprompt", prompt);
     };
   }, []);
+  useEffect(() => {
+    function searchShortcut(event) {
+      const target = event.target;
+      if (
+        event.key !== "/" ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        detail ||
+        !active ||
+        (target instanceof HTMLElement &&
+          target.closest("input, textarea, select, [contenteditable='true']"))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSearchMode("name");
+      navigate("search");
+    }
+    document.addEventListener("keydown", searchShortcut);
+    return () => document.removeEventListener("keydown", searchShortcut);
+  }, [active, detail]);
   async function importHistory() {
     if (!session?.authenticated || !session.accountId || importRequest.current)
       return;
@@ -269,7 +337,6 @@ function App({ session, setSession }) {
       filters,
       collection,
     });
-    setData(null);
     api("catalog?path=" + encodeURIComponent(path), null, controller.signal)
       .then((d) => {
         setData(d);
@@ -279,7 +346,6 @@ function App({ session, setSession }) {
         if (e.name === "AbortError") return;
         const cached = read(libraryKey(scope, "catalog:" + path), null);
         if (cached) setData(cached);
-        else setData(null);
         setError(e.message);
         if (e.status === 401) setSession({ authenticated: false });
       })
@@ -302,13 +368,22 @@ function App({ session, setSession }) {
   ]);
   useEffect(() => {
     function pop() {
-      detailRequest.current++;
-      setDetail(null);
-      setDetailBusy(false);
+      const path = new URL(location.href).searchParams.get("title");
+      if (path && session?.authenticated && !preview) restoreDetail(path);
+      else {
+        detailRequest.current++;
+        setDetail(null);
+        setDetailBusy(false);
+      }
     }
     addEventListener("popstate", pop);
     return () => removeEventListener("popstate", pop);
-  }, []);
+  }, [session?.authenticated, preview, scope]);
+  useEffect(() => {
+    const path = new URL(location.href).searchParams.get("title");
+    if (path && session?.authenticated && !preview && !detail && !detailBusy)
+      restoreDetail(path);
+  }, [session?.authenticated, preview]);
   useEffect(() => {
     document.body.style.overflow = detail || detailBusy ? "hidden" : "";
     return () => {
@@ -320,7 +395,30 @@ function App({ session, setSession }) {
     const request = ++detailRequest.current;
     setDetailBusy(true);
     setError("");
-    window.history.pushState({ detail: true }, "");
+    const url = new URL(location.href);
+    url.searchParams.set("title", item.path);
+    const alreadyOpen =
+      !!detail ||
+      detailBusy ||
+      !!window.history.state?.detail ||
+      new URL(location.href).searchParams.has("title");
+    const state = {
+      detail: true,
+      modalEntry: window.history.state?.modalEntry || !alreadyOpen,
+      path: item.path,
+    };
+    if (alreadyOpen)
+      window.history.replaceState(
+        state,
+        "",
+        url.pathname + url.search + url.hash,
+      );
+    else
+      window.history.pushState(
+        state,
+        "",
+        url.pathname + url.search + url.hash,
+      );
     try {
       const d = preview
         ? item.id === below.id
@@ -353,8 +451,42 @@ function App({ session, setSession }) {
       if (request === detailRequest.current) setDetailBusy(false);
     }
   }
+  async function restoreDetail(path) {
+    const request = ++detailRequest.current;
+    setDetailBusy(true);
+    setDetail(null);
+    try {
+      const d = await api("detail?path=" + encodeURIComponent(path));
+      if (request !== detailRequest.current) return;
+      setDetail(d);
+      write(libraryKey(scope, "detail:" + d.id), d);
+    } catch (e) {
+      if (request !== detailRequest.current) return;
+      if (e.status === 401) setSession({ authenticated: false });
+      else {
+        setToast(e.message);
+        const url = new URL(location.href);
+        url.searchParams.delete("title");
+        window.history.replaceState(
+          {},
+          "",
+          url.pathname + url.search + url.hash,
+        );
+      }
+    } finally {
+      if (request === detailRequest.current) setDetailBusy(false);
+    }
+  }
   function close() {
-    window.history.back();
+    if (window.history.state?.modalEntry) window.history.back();
+    else {
+      const url = new URL(location.href);
+      url.searchParams.delete("title");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      setDetail(null);
+      setDetailBusy(false);
+    }
+    navigate("home");
     setTimeout(() => lastFocus.current?.focus(), 0);
   }
   function favorite(item) {
@@ -412,7 +544,6 @@ function App({ session, setSession }) {
       setLoading(false);
     }
   }
-  const active = session?.authenticated || preview || !online;
   return (
     <>
       <header className="topbar">
@@ -426,8 +557,46 @@ function App({ session, setSession }) {
           </span>
           rezka<span className="brand-pocket">pocket</span>
         </button>
+        {active && (
+          <nav
+            ref={navRef}
+            className="bottom-nav"
+            aria-label="Основная навигация"
+            style={{
+              "--nav-marker-x": `${navIndicator.x}px`,
+              "--nav-marker-width": `${navIndicator.width}px`,
+            }}
+          >
+            <span className="nav-indicator" aria-hidden="true" />
+            {[
+              ["home", "Главная", Home],
+              ["search", "Поиск", Search],
+              ["saved", "Закладки", Bookmark],
+              ["history", "История", Clock3],
+            ].map(([v, t, Icon]) => (
+              <button
+                key={v}
+                className={tab === v ? "selected" : ""}
+                onClick={() => navigate(v)}
+                aria-current={tab === v ? "page" : undefined}
+              >
+                <Icon size={20} />
+                <span>{t}</span>
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="top-actions">
           {preview && <span className="preview-tag">ПРЕВЬЮ</span>}
+          <button
+            className="icon-button theme-toggle"
+            aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+            aria-pressed={theme === "light"}
+            onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+          >
+            {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
+          </button>
           <button
             className="icon-button"
             aria-label="Профиль"
@@ -458,7 +627,7 @@ function App({ session, setSession }) {
           }}
         />
       ) : (
-        <main>
+        <main key={tab} className="app-view">
           {preview && (
             <div className="preview-notice">
               Снимок каталога · 27 ноября 2026{" "}
@@ -631,10 +800,19 @@ function App({ session, setSession }) {
                   <p className="eyebrow">НАЙДИ СВОЮ ИСТОРИЮ</p>
                   <h1>Что посмотрим?</h1>
                   <div
+                    ref={searchModesRef}
                     className="segmented search-modes"
                     role="group"
                     aria-label="Способ поиска"
+                    style={{
+                      "--mode-marker-x": `${searchModeIndicator.x}px`,
+                      "--mode-marker-width": `${searchModeIndicator.width}px`,
+                    }}
                   >
+                    <span
+                      className="search-mode-indicator"
+                      aria-hidden="true"
+                    />
                     <button
                       aria-pressed={searchMode === "name"}
                       onClick={() => {
@@ -685,6 +863,14 @@ function App({ session, setSession }) {
                     <span className="eyebrow">КИНО ДЛЯ ТВОЕГО ВЕЧЕРА</span>
                     <span className="quiet-label">Твой личный кинотеатр</span>
                   </div>
+                  <button
+                    className="home-search"
+                    onClick={() => navigate("search")}
+                  >
+                    <Search size={19} />
+                    <span>Найти фильм или сериал</span>
+                    <kbd>/</kbd>
+                  </button>
                   {!discovery && loading ? (
                     <Skeleton />
                   ) : (
@@ -758,7 +944,9 @@ function App({ session, setSession }) {
                     : "Все фильмы и сериалы"}
                 </button>
               )}
-              <section className="section catalog">
+              <section
+                className={"section catalog" + (loading ? " is-loading" : "")}
+              >
                 <div className="section-title">
                   <div>
                     <p className="eyebrow">ВЫБИРАЙ ПОД НАСТРОЕНИЕ</p>
@@ -777,26 +965,9 @@ function App({ session, setSession }) {
                   {!(section === "collections" && !collection) && (
                     <label className="sort">
                       <SlidersHorizontal size={16} />
-                      <select
-                        aria-label="Сортировка"
-                        value={sort}
-                        disabled={
-                          preview ||
-                          !!filters.rating ||
-                          !!filters.year ||
-                          (tab === "search" &&
-                            searchMode === "name" &&
-                            !!search)
-                        }
-                        onChange={(e) => setSort(e.target.value)}
-                      >
-                        {(filters.rating || filters.year
-                          ? [[sort, "По рейтингу Rezka"]]
-                          : sorts
-                        ).map(([v, t]) => (
-                          <option key={v} value={v}>
-                            {t}
-                          </option>
+                      <select aria-label="Сортировка" value={sort} disabled={preview || !!filters.rating || !!filters.year || (tab === "search" && searchMode === "name" && !!search)} onChange={(e) => setSort(e.target.value)}>
+                        {(filters.rating || filters.year ? [[sort, "По рейтингу Rezka"]] : sorts).map(([value, title]) => (
+                          <option key={value} value={value}>{title}</option>
                         ))}
                       </select>
                     </label>
@@ -877,6 +1048,7 @@ function App({ session, setSession }) {
                     </button>
                   </div>
                 )}
+                <div className="catalog-results" aria-busy={loading}>
                 {loading && !data ? (
                   <Skeleton />
                 ) : section === "collections" && !collection ? (
@@ -924,6 +1096,7 @@ function App({ session, setSession }) {
                     />
                   )
                 )}
+                </div>
                 {data?.next && (
                   <button
                     className="secondary load-more"
@@ -961,26 +1134,6 @@ function App({ session, setSession }) {
             </span>
           </footer>
         </main>
-      )}
-      {active && (
-        <nav className="bottom-nav" aria-label="Основная навигация">
-          {[
-            ["home", "Главная", Home],
-            ["search", "Поиск", Search],
-            ["saved", "Закладки", Bookmark],
-            ["history", "История", Clock3],
-          ].map(([v, t, Icon]) => (
-            <button
-              key={v}
-              className={tab === v ? "selected" : ""}
-              onClick={() => navigate(v)}
-              aria-current={tab === v ? "page" : undefined}
-            >
-              <Icon size={22} />
-              <span>{t}</span>
-            </button>
-          ))}
-        </nav>
       )}
       {(detail || detailBusy) && (
         <Detail
@@ -1223,6 +1376,16 @@ function Detail({
   const availableStreams = stream?.streams || item?.player?.streams || [];
   const selectedStream = selectStream(availableStreams, preferredQuality);
   const neighbors = episodeNeighbors(episodes, season, episode);
+  function jumpTo(id) {
+    dialog.current
+      ?.querySelector(`#${id}`)
+      ?.scrollIntoView({
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+        block: "start",
+      });
+  }
   function changeSpeed(value) {
     const next = playbackSpeed(value);
     setSpeed(next);
@@ -1357,17 +1520,34 @@ function Detail({
         ref={dialog}
       >
         <header className="detail-top">
-          <button
-            className="icon-button"
-            onClick={close}
-            aria-label="Закрыть карточку"
-          >
-            <ChevronLeft />
-          </button>
-          <span>REZKA POCKET</span>
+          <div className="detail-brand">
+            <button
+              className="icon-button"
+              onClick={close}
+              aria-label="Закрыть карточку"
+            >
+              <ChevronLeft />
+            </button>
+            <span>REZKA POCKET</span>
+          </div>
+          {item && (
+            <nav className="detail-jumps" aria-label="Разделы карточки">
+              <button onClick={() => jumpTo("watch")}>Плеер</button>
+              {!!episodes.length && (
+                <button onClick={() => jumpTo("episodes")}>Серии</button>
+              )}
+              {!!item.parts?.length && (
+                <button onClick={() => jumpTo("parts")}>Все части</button>
+              )}
+              <button onClick={() => jumpTo("about")}>О картине</button>
+              {!!item.related?.length && (
+                <button onClick={() => jumpTo("related")}>Похожие</button>
+              )}
+            </nav>
+          )}
           {item && (
             <button
-              className={"icon-button " + (saved ? "mint" : "")}
+              className={"icon-button detail-bookmark " + (saved ? "mint" : "")}
               onClick={() => favorite(item)}
               aria-label={saved ? "Убрать из закладок" : "Добавить в закладки"}
             >
@@ -1422,13 +1602,7 @@ function Detail({
                       setTranslator(t);
                       if (!preview) start(t, season, episode, true, playing);
                     }}
-                  >
-                    {item.translators.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                  </select>
+                  >{item.translators.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select>
                 </label>
               )}
               {!!episodes.length && (
@@ -1447,15 +1621,7 @@ function Detail({
                       if (!preview)
                         start(translator, s, ep.episode, false, playing);
                     }}
-                  >
-                    {[...new Set(episodes.map((e) => e.season))]
-                      .sort((a, b) => a - b)
-                      .map((s) => (
-                        <option key={s} value={s}>
-                          Сезон {s}
-                        </option>
-                      ))}
-                  </select>
+                  >{[...new Set(episodes.map((e) => e.season))].sort((a, b) => a - b).map((s) => <option key={s} value={s}>Сезон {s}</option>)}</select>
                 </label>
               )}
               <label>
@@ -1468,16 +1634,7 @@ function Detail({
                     setPreferredQuality(e.target.value);
                     write("quality", e.target.value);
                   }}
-                >
-                  {!availableStreams.length && (
-                    <option value="">После загрузки</option>
-                  )}
-                  {availableStreams.map((s) => (
-                    <option key={s.quality} value={s.quality}>
-                      {s.quality.replace(/<[^>]*>/g, "").trim()}
-                    </option>
-                  ))}
-                </select>
+                >{!availableStreams.length && <option value="">После загрузки</option>}{availableStreams.map((s) => <option key={s.quality} value={s.quality}>{s.quality.replace(/<[^>]*>/g, "").trim()}</option>)}</select>
               </label>
             </div>
             <div className="player" id="watch">
@@ -1543,13 +1700,7 @@ function Detail({
                     aria-label="Скорость"
                     value={speed}
                     onChange={(e) => changeSpeed(e.target.value)}
-                  >
-                    {playbackSpeeds.map((s) => (
-                      <option key={s} value={s}>
-                        {s}×
-                      </option>
-                    ))}
-                  </select>
+                  >{playbackSpeeds.map((s) => <option key={s} value={s}>{s}×</option>)}</select>
                 </label>
                 {!!episodes.length && (
                   <div
@@ -1622,7 +1773,7 @@ function Detail({
               </div>
             )}
             {!!episodes.length && (
-              <section className="episodes">
+              <section className="episodes" id="episodes">
                 <div className="section-title">
                   <h2>Серии</h2>
                   <span className="quiet-label">
@@ -1668,6 +1819,7 @@ function Detail({
             {!!item.parts?.length && (
               <section
                 className="franchise section"
+                id="parts"
                 aria-label="Связанные произведения"
               >
                 <div className="section-title">
@@ -1700,7 +1852,7 @@ function Detail({
                 </div>
               </section>
             )}
-            <section className="about">
+            <section className="about" id="about">
               <h2>Об истории</h2>
               <p>{item.description || "Описание пока недоступно."}</p>
               <dl>
@@ -1734,7 +1886,7 @@ function Detail({
               </section>
             )}
             {!!item.related?.length && (
-              <section className="section related">
+              <section className="section related" id="related">
                 <h2>Ещё одна история?</h2>
                 <div className="rail">
                   {item.related.map((c) => (
@@ -1784,6 +1936,61 @@ function Video({
       video.current.playbackRate = speed;
     }
   }, [speed]);
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    function onFullscreenKey(event) {
+      // The detail view owns this video, so don't depend on the browser's
+      // focus landing on the <video> element after a fullscreen transition.
+      const active =
+        v.readyState > 0 ||
+        document.fullscreenElement === v ||
+        v.webkitDisplayingFullscreen;
+      const target = event.target;
+      if (
+        !active ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        target instanceof HTMLElement &&
+          target.closest(
+            "button, a, input, textarea, select, [contenteditable='true']",
+          )
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key === " " || key === "k") {
+        event.preventDefault();
+        if (v.paused) v.play().catch(() => {});
+        else v.pause();
+      } else if (
+        key === "arrowleft" ||
+        key === "arrowright" ||
+        key === "j" ||
+        key === "l"
+      ) {
+        event.preventDefault();
+        const offset =
+          key === "arrowleft"
+            ? -5
+            : key === "arrowright"
+              ? 5
+              : key === "j"
+                ? -10
+                : 10;
+        v.currentTime = Math.max(
+          0,
+          Math.min(v.duration || Infinity, v.currentTime + offset),
+        );
+      } else if (key === "m") {
+        event.preventDefault();
+        v.muted = !v.muted;
+      }
+    }
+    document.addEventListener("keydown", onFullscreenKey, true);
+    return () => document.removeEventListener("keydown", onFullscreenKey, true);
+  }, []);
   const selected = selectStream(streams, quality),
     backup = fallback.quality === quality ? fallback.index : 0,
     url = selected?.urls[backup] || selected?.urls[0];

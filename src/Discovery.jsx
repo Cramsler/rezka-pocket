@@ -119,12 +119,32 @@ export function CatalogFilters({
 }) {
   const category = navigation?.find((n) => n.kind === (kind || "films"));
   const count = Object.values(filters).filter(Boolean).length;
+  const [draft, setDraft] = useState(filters);
+  useEffect(() => setDraft(filters), [expanded, filters]);
+  const activeFilters = [
+    [
+      "Жанр",
+      category?.genres.find((g) => g.path.split("/")[2] === filters.genre)
+        ?.title,
+    ],
+    ["Год", filters.year],
+    ["Оценка", filters.rating ? "Лучшие" : ""],
+    [
+      "Студия",
+      category?.studios.find((s) => s.path === filters.studio)?.title,
+    ],
+  ].filter(([, value]) => value);
   function update(key, value) {
-    onChange({
-      ...filters,
+    setDraft({
+      ...draft,
       [key]: value,
       ...(key === "studio" && value ? { genre: "", year: "", rating: "" } : {}),
     });
+  }
+  function reset(apply = false) {
+    const empty = { genre: "", year: "", rating: "", studio: "" };
+    setDraft(empty);
+    if (apply) onChange(empty);
   }
   return (
     <div className="catalog-filters">
@@ -138,24 +158,39 @@ export function CatalogFilters({
         <SlidersHorizontal size={17} />
         Фильтры{count > 0 && <span>{count}</span>}
       </button>
-      {count > 0 && (
+      {count > 0 && !expanded && (
         <button
           className="text-button"
-          onClick={() =>
-            onChange({ genre: "", year: "", rating: "", studio: "" })
-          }
+          onClick={() => reset(true)}
         >
           Сбросить
         </button>
       )}
+      {count > 0 && !expanded && (
+        <div className="active-filter-chips" aria-label="Выбранные фильтры">
+          {activeFilters.map(([label, value]) => (
+            <span key={label}>
+              {label}: {value}
+            </span>
+          ))}
+        </div>
+      )}
       {expanded && (
-        <div id="catalog-filter-fields" className="filter-fields">
+        <>
+          <button
+            className="filter-backdrop"
+            aria-label="Закрыть фильтры"
+            aria-hidden="true"
+            tabIndex={-1}
+            onClick={onToggle}
+          />
+          <div id="catalog-filter-fields" className="filter-fields">
           <label>
             Жанр
             <select
               aria-label="Жанр"
-              value={filters.genre}
-              disabled={!!filters.studio}
+              value={draft.genre}
+              disabled={!!draft.studio}
               onChange={(e) => update("genre", e.target.value)}
             >
               <option value="">Любой жанр</option>
@@ -170,8 +205,8 @@ export function CatalogFilters({
             Год
             <select
               aria-label="Год"
-              value={filters.year}
-              disabled={!!filters.studio}
+              value={draft.year}
+              disabled={!!draft.studio}
               onChange={(e) => update("year", e.target.value)}
             >
               <option value="">За всё время</option>
@@ -186,8 +221,8 @@ export function CatalogFilters({
             Оценка
             <select
               aria-label="Оценка"
-              value={filters.rating}
-              disabled={!!filters.studio}
+              value={draft.rating}
+              disabled={!!draft.studio}
               onChange={(e) => update("rating", e.target.value)}
             >
               <option value="">Без ограничения</option>
@@ -198,7 +233,7 @@ export function CatalogFilters({
             Студия / платформа
             <select
               aria-label="Студия или платформа"
-              value={filters.studio}
+              value={draft.studio}
               onChange={(e) => update("studio", e.target.value)}
             >
               <option value="">Любая студия</option>
@@ -214,7 +249,22 @@ export function CatalogFilters({
               ? "Показана подборка студии. Для поиска по жанру и году выбери «Любая студия»."
               : "Год и оценка открывают рейтинговые списки Rezka. Параметры применяются ко всему каталогу."}
           </p>
-        </div>
+            <div className="filter-actions">
+              <button className="text-button" onClick={reset}>
+                Сбросить
+              </button>
+              <button
+                className="primary"
+                onClick={() => {
+                  onChange(draft);
+                  onToggle();
+                }}
+              >
+                Показать результаты
+              </button>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
