@@ -137,6 +137,22 @@ function App({ session, setSession }) {
     [retry, setRetry] = useState(0);
   const active = session?.authenticated || preview || !online;
   useEffect(() => {
+    // Safari's visual viewport changes as its browser bars expand and collapse.
+    const updateViewport = () => {
+      const height = window.visualViewport?.height || window.innerHeight;
+      document.documentElement.style.setProperty("--visual-viewport-height", `${height}px`);
+    };
+    updateViewport();
+    window.addEventListener("resize", updateViewport);
+    window.visualViewport?.addEventListener("resize", updateViewport);
+    window.visualViewport?.addEventListener("scroll", updateViewport);
+    return () => {
+      window.removeEventListener("resize", updateViewport);
+      window.visualViewport?.removeEventListener("resize", updateViewport);
+      window.visualViewport?.removeEventListener("scroll", updateViewport);
+    };
+  }, []);
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
     write("theme", theme);
   }, [theme]);

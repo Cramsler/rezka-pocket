@@ -19,6 +19,16 @@
 * {
   box-sizing: border-box;
 }
+html {
+  min-height: 100%;
+  min-height: 100dvh;
+  --visual-viewport-height: 100dvh;
+}
+body,
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
 body {
   margin: 0;
 }
@@ -888,6 +898,7 @@ footer {
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  min-height: var(--visual-viewport-height);
   z-index: 30;
   overflow: auto;
   overscroll-behavior: contain;
@@ -2885,11 +2896,12 @@ main {
 }
 .featured-track .card-title {
   display: -webkit-box;
-  height: calc(1.45em * 2);
+  height: auto;
+  min-height: calc(1.45em * 2);
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 .featured-track .card > p {
   display: -webkit-box;
@@ -3148,6 +3160,8 @@ select option:checked {
   z-index: 40;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
+  height: var(--visual-viewport-height);
   cursor: default;
   background: transparent;
 }
