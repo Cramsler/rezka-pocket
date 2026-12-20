@@ -304,9 +304,7 @@ footer {
   margin-bottom: 12px;
 }
 .login label,
-.filter-fields label,
-.player-settings label,
-.video-controls label {
+.filter-fields label {
   display: grid;
   gap: 6px;
   font-size: 13px;

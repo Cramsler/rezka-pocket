@@ -2,13 +2,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { playbackSpeed, selectStream } from "../../playback";
 export function Video({
   videoRef: video,
+  continuePlayback = false,
   speed,
   onSpeedChange,
   streams,
   quality,
   subtitle,
   resume,
-  poster,
   onProgress,
   onEnded,
   onError,
@@ -18,7 +18,7 @@ export function Video({
     position = useRef(resume?.time || 0),
     lastSave = useRef(0),
     hls = useRef(null),
-    shouldPlay = useRef(true),
+    shouldPlay = useRef(continuePlayback),
     callbacks = useRef({ onProgress, onEnded, onError });
   callbacks.current = { onProgress, onEnded, onError };
   rate.current = speed;
@@ -90,8 +90,19 @@ export function Video({
     let cancelled = false;
     const v = video.current;
     if (!url) return;
+    let started = false;
+    function limitBuffering() {
+      if (v.paused && !v.seeking && !shouldPlay.current)
+        hls.current?.pauseBuffering();
+    }
+    function resumeBuffering() {
+      hls.current?.resumeBuffering();
+    }
+    function onPlaying() {
+      started = true;
+    }
     function save() {
-      if (v.currentTime > 0 && Number.isFinite(v.duration))
+      if (started && v.currentTime > 0 && Number.isFinite(v.duration))
         callbacks.current.onProgress({
           time: v.currentTime,
           duration: v.duration,
@@ -118,6 +129,7 @@ export function Video({
           "Не удалось воспроизвести поток. Попробуй другую озвучку или качество.",
         );
     }
+    v.addEventListener("playing", onPlaying);
     v.addEventListener("loadedmetadata", ready);
     v.addEventListener("timeupdate", time);
     v.addEventListener("pause", save);
@@ -142,6 +154,11 @@ export function Video({
           }
           const player = new Hls();
           hls.current = player;
+          // Prepare the paused frame, then wait for playback or a seek.
+          v.addEventListener("loadeddata", limitBuffering);
+          v.addEventListener("seeked", limitBuffering);
+          v.addEventListener("play", resumeBuffering);
+          v.addEventListener("seeking", resumeBuffering);
           player.loadSource(url);
           player.attachMedia(v);
           player.on(Hls.Events.ERROR, (_, d) => {
@@ -156,6 +173,11 @@ export function Video({
       shouldPlay.current = !v.paused;
       save();
       window.removeEventListener("pagehide", save);
+      v.removeEventListener("loadeddata", limitBuffering);
+      v.removeEventListener("seeked", limitBuffering);
+      v.removeEventListener("play", resumeBuffering);
+      v.removeEventListener("seeking", resumeBuffering);
+      v.removeEventListener("playing", onPlaying);
       v.removeEventListener("loadedmetadata", ready);
       v.removeEventListener("timeupdate", time);
       v.removeEventListener("pause", save);
@@ -183,8 +205,8 @@ export function Video({
             onSpeedChange(value);
         }}
         controls
+        preload="metadata"
         playsInline
-        poster={poster}
         crossOrigin="anonymous"
         aria-label="Видеоплеер"
       >

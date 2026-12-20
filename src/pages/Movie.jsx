@@ -2,6 +2,7 @@ import { Rail } from "../components/catalog/Rail";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
+  Headphones,
   Play,
   Check,
   ChevronLeft,
@@ -15,7 +16,6 @@ import {
 import { read, write, historyKey } from "../storage";
 import {
   resumePosition,
-  positionLabel,
   selectTranslator,
   selectStream,
   episodeNeighbors,
@@ -28,26 +28,6 @@ import { api } from "../services/api";
 import { Card, Poster, Skeleton } from "../components/catalog/Card";
 import { Video } from "../components/player/Video";
 import { useSwipe } from "../hooks/useSwipe";
-function PlayerPoster({ item, resume, label, onPlay, selection }) {
-  return (
-    <button className="player-poster" onClick={onPlay}>
-      <Poster item={item} />
-      <span className="player-start-icon">
-        <Play size={26} fill="currentColor" />
-      </span>
-      <strong>{label}</strong>
-      {selection && <small>{selection}</small>}
-      {resume?.duration > 0 && (
-        <progress
-          aria-label="Прогресс просмотра"
-          value={resume.time}
-          max={resume.duration}
-        />
-      )}
-    </button>
-  );
-}
-
 export function Detail({
   item,
   close,
@@ -98,7 +78,6 @@ export function Detail({
     [preferredQuality, setPreferredQuality] = useState(() =>
       read("quality", "720p"),
     ),
-    [playing, setPlaying] = useState(false),
     [speed, setSpeed] = useState(() => playbackSpeed(read("speed", 1))),
     [fullscreenError, setFullscreenError] = useState(""),
     [loading, setLoading] = useState(false),
@@ -107,34 +86,9 @@ export function Detail({
     video = useRef(null),
     request = useRef(0),
     usedInitial = useRef(false);
-  const availableStreams = stream?.streams || item?.player?.streams || [];
+  const availableStreams = stream?.streams || [];
   const selectedStream = selectStream(availableStreams, preferredQuality);
-  const resume = resumePosition(savedProgress, translator, season, episode);
-  const playLabel = preview
-    ? "Войти для просмотра"
-    : resume
-      ? "Продолжить с " + positionLabel(resume.time)
-      : "Смотреть";
   const neighbors = episodeNeighbors(episodes, season, episode);
-  const sections = [
-    ["watch", "Плеер"],
-    !preview && episodes.length > 0 && ["episodes", "Серии"],
-    item?.parts?.length && ["parts", "Все части"],
-    ["about", "О картине"],
-    item?.related?.length && ["related", "Похожие"],
-  ].filter(Boolean);
-  function jumpTo(id) {
-    const section = dialog.current?.querySelector(`#${id}`);
-    if (!section) return;
-    section.tabIndex = -1;
-    section.focus({ preventScroll: true });
-    section.scrollIntoView({
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-      block: "start",
-    });
-  }
   function changeSpeed(value) {
     const next = playbackSpeed(value);
     setSpeed(next);
@@ -142,6 +96,7 @@ export function Detail({
   }
   useEffect(() => {
     dialog.current?.focus();
+    if (item && !preview) prepareStream();
     const key = (e) => {
       if (
         e.key === "Escape" &&
@@ -174,18 +129,17 @@ export function Detail({
       request.current++;
     };
   }, []);
-  async function start(
+  async function prepareStream(
     t = translator,
     s = season,
     e = episode,
+    continuePlayback = false,
     changeTranslator = t !==
       (item.player?.translator ?? item.translators[0]?.id),
   ) {
     if (preview) return;
     const seq = ++request.current;
     setLoading(true);
-    setPlaying(true);
-    requestAnimationFrame(() => jumpTo("watch"));
     setError("");
     setFullscreenError("");
     setStream(null);
@@ -234,6 +188,7 @@ export function Detail({
       }
       setStream({
         ...result,
+        continuePlayback,
         translator: Number(t),
         season: selectedS,
         episode: selectedE,
@@ -247,16 +202,16 @@ export function Detail({
   const failure = (
     <div className="error-box" role="alert">
       {error}
-      <button onClick={() => start()}>
+      <button onClick={() => prepareStream()}>
         <RotateCcw size={16} /> Повторить
       </button>
     </div>
   );
-  function goEpisode(ep) {
+  function goEpisode(ep, continuePlayback = video.current?.paused === false) {
     if (ep) {
       setSeason(ep.season);
       setEpisode(ep.episode);
-      if (playing) start(translator, ep.season, ep.episode, false);
+      prepareStream(translator, ep.season, ep.episode, continuePlayback, false);
     }
   }
   return (
@@ -276,38 +231,23 @@ export function Detail({
         {...swipe}
       >
         <div className="detail-top">
-          <div className="detail-brand">
-            <button
-              className="icon-button"
-              onClick={close}
-              aria-label="Закрыть карточку"
-            >
-              <ChevronLeft />
-            </button>
-            <span>REZKA POCKET</span>
-          </div>
+          <button
+            className="icon-button"
+            onClick={close}
+            aria-label="Закрыть карточку"
+          >
+            <ChevronLeft />
+          </button>
           {item && (
-            <nav className="detail-jumps" aria-label="Разделы карточки">
-              {sections.map(([id, label]) => (
-                <button key={id} onClick={() => jumpTo(id)}>
-                  {label}
-                </button>
-              ))}
-              <select
-                aria-label="Перейти к разделу"
-                value=""
-                onChange={(event) => jumpTo(event.target.value)}
-              >
-                <option disabled value="">
-                  Разделы
-                </option>
-                {sections.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </nav>
+            <button
+              className="icon-button detail-bookmark"
+              aria-label="В закладки"
+              title={saved ? "Убрать из закладок" : "В закладки"}
+              aria-pressed={saved}
+              onClick={() => favorite(item)}
+            >
+              <Bookmark size={19} fill={saved ? "currentColor" : "none"} />
+            </button>
           )}
           {item && (
             <button
@@ -356,140 +296,123 @@ export function Detail({
                 )}
               </div>
             </div>
-            <div className="detail-actions">
-              <button
-                className="primary"
-                disabled={loading}
-                onClick={
-                  preview
-                    ? onSignIn
-                    : playing
-                      ? () => jumpTo("watch")
-                      : () => start()
-                }
-              >
-                <Play size={16} fill="currentColor" />
-                {loading ? "Загрузка…" : playing ? "К плееру" : playLabel}
+            {preview ? (
+              <button className="primary preview-login" onClick={onSignIn}>
+                Войти для просмотра
               </button>
-              <button
-                className="secondary"
-                aria-pressed={saved}
-                onClick={() => favorite(item)}
-              >
-                <Bookmark size={18} fill={saved ? "currentColor" : "none"} />
-                {saved ? "В закладках" : "В закладки"}
-              </button>
-            </div>
-            {!preview && (!!item.translators.length || !!episodes.length) && (
-              <div className="player-settings" aria-label="Настройки просмотра">
-                {!!item.translators.length && (
-                  <label>
-                    Озвучка
-                    <select
-                      aria-label="Озвучка"
-                      disabled={loading}
-                      value={translator}
-                      onChange={(e) => {
-                        const t = Number(e.target.value);
-                        setTranslator(t);
-                        if (playing) start(t, season, episode, true);
-                      }}
-                    >
-                      {item.translators.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+            ) : (
+              <div className="player">
+                {(!!item.translators.length || !!episodes.length) && (
+                  <div
+                    className="player-bar player-settings"
+                    role="group"
+                    aria-label="Настройки просмотра"
+                  >
+                    {!!item.translators.length && (
+                      <label>
+                        <Headphones size={17} aria-hidden="true" />
+                        <span>Озвучка</span>
+                        <select
+                          aria-label="Озвучка"
+                          title={
+                            item.translators.find((t) => t.id === translator)
+                              ?.title
+                          }
+                          disabled={loading}
+                          value={translator}
+                          onChange={(e) => {
+                            const t = Number(e.target.value);
+                            setTranslator(t);
+                            prepareStream(
+                              t,
+                              season,
+                              episode,
+                              video.current?.paused === false,
+                              true,
+                            );
+                          }}
+                        >
+                          {item.translators.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {!!episodes.length && (
+                      <label>
+                        Сезон
+                        <select
+                          aria-label="Сезон"
+                          disabled={loading}
+                          value={season}
+                          onChange={(e) => {
+                            const s = Number(e.target.value),
+                              ep = episodes.find((x) => x.season === s);
+                            if (!ep) return;
+                            goEpisode(ep);
+                          }}
+                        >
+                          {[...new Set(episodes.map((e) => e.season))]
+                            .sort((a, b) => a - b)
+                            .map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
                 )}
-                {!!episodes.length && (
-                  <label>
-                    Сезон
-                    <select
-                      aria-label="Сезон"
-                      disabled={loading}
-                      value={season}
-                      onChange={(e) => {
-                        const s = Number(e.target.value),
-                          ep = episodes.find((x) => x.season === s);
-                        if (!ep) return;
-                        goEpisode(ep);
-                      }}
-                    >
-                      {[...new Set(episodes.map((e) => e.season))]
-                        .sort((a, b) => a - b)
-                        .map((s) => (
-                          <option key={s} value={s}>
-                            Сезон {s}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                {error ? (
+                  <div className="player-placeholder">{failure}</div>
+                ) : stream ? (
+                  <Video
+                    videoRef={video}
+                    continuePlayback={stream.continuePlayback}
+                    speed={speed}
+                    onSpeedChange={changeSpeed}
+                    key={historyKey(
+                      item.id,
+                      stream.translator,
+                      stream.season,
+                      stream.episode,
+                    )}
+                    streams={stream.streams}
+                    quality={selectedStream?.quality}
+                    subtitle={stream.subtitle}
+                    resume={resumePosition(
+                      savedProgress,
+                      stream.translator,
+                      stream.season,
+                      stream.episode,
+                    )}
+                    onProgress={(state) =>
+                      progress(item, {
+                        ...state,
+                        translator: stream.translator,
+                        season: stream.season,
+                        episode: stream.episode,
+                      })
+                    }
+                    onEnded={() => goEpisode(neighbors.next, true)}
+                    onError={setError}
+                  />
+                ) : (
+                  <div className="player-placeholder" role="status">
+                    {loading && <span className="spinner" />}
+                    {loading ? "Загружаем видео…" : "Видео недоступно"}
+                  </div>
                 )}
-              </div>
-            )}
-            <div className="player" id="watch">
-              {!playing ? (
-                <PlayerPoster
-                  item={item}
-                  resume={resume}
-                  label={playLabel}
-                  selection={
-                    !preview && episodes.length
-                      ? `Сезон ${season} · Серия ${episode}`
-                      : null
-                  }
-                  onPlay={preview ? onSignIn : () => start()}
-                />
-              ) : error ? (
-                <div className="player-placeholder">{failure}</div>
-              ) : stream ? (
-                <Video
-                  videoRef={video}
-                  speed={speed}
-                  onSpeedChange={changeSpeed}
-                  key={historyKey(
-                    item.id,
-                    stream.translator,
-                    stream.season,
-                    stream.episode,
-                  )}
-                  streams={stream.streams}
-                  quality={selectedStream?.quality}
-                  subtitle={stream.subtitle}
-                  resume={resumePosition(
-                    savedProgress,
-                    stream.translator,
-                    stream.season,
-                    stream.episode,
-                  )}
-                  poster={item.poster}
-                  onProgress={(state) =>
-                    progress(item, {
-                      ...state,
-                      translator: stream.translator,
-                      season: stream.season,
-                      episode: stream.episode,
-                    })
-                  }
-                  onEnded={() => goEpisode(neighbors.next)}
-                  onError={setError}
-                />
-              ) : (
-                <div className="player-placeholder" role="status">
-                  {loading && <span className="spinner" />}
-                  {loading ? "Загружаем видео…" : "Видео недоступно"}
-                </div>
-              )}
-              {stream && (
                 <div
-                  className="video-controls"
+                  className="player-bar video-controls"
                   role="group"
                   aria-label="Управление просмотром"
                 >
                   <label>
-                    Качество
+                    <span>Качество</span>
                     <select
                       aria-label="Качество видео"
                       disabled={loading || !availableStreams.length}
@@ -511,7 +434,7 @@ export function Detail({
                     </select>
                   </label>
                   <label>
-                    Скорость
+                    <span>Скорость</span>
                     <select
                       aria-label="Скорость"
                       disabled={!!error}
@@ -561,7 +484,7 @@ export function Detail({
                   )}
                   <button
                     className="fullscreen-button"
-                    disabled={!stream || !playing || loading || !!error}
+                    disabled={!stream || loading || !!error}
                     aria-label="На весь экран"
                     title="На весь экран"
                     onClick={async () => {
@@ -579,16 +502,15 @@ export function Detail({
                     <span>На весь экран</span>
                   </button>
                 </div>
-              )}
-              {fullscreenError && (
-                <p className="fullscreen-error" role="status">
-                  {fullscreenError}
-                </p>
-              )}
-            </div>
-
+                {fullscreenError && (
+                  <p className="fullscreen-error" role="status">
+                    {fullscreenError}
+                  </p>
+                )}
+              </div>
+            )}
             {!preview && !!episodes.length && (
-              <section className="episodes" id="episodes">
+              <section className="episodes">
                 <div className="section-title">
                   <h2>Серии</h2>
                   <span className="quiet-label">
@@ -631,7 +553,7 @@ export function Detail({
             {!!item.parts?.length && (
               <section
                 className="franchise section"
-                id="parts"
+
                 aria-label="Связанные произведения"
               >
                 <div className="section-title">
@@ -664,7 +586,7 @@ export function Detail({
                 </div>
               </section>
             )}
-            <section className="about" id="about">
+            <section className="about">
               <h2>О картине</h2>
               <p>
                 {!expanded && item.description?.length > 320
@@ -711,7 +633,7 @@ export function Detail({
               </section>
             )}
             {!!item.related?.length && (
-              <section className="section related" id="related">
+              <section className="section related">
                 <Rail title="Похожие">
                   {item.related.map((c) => (
                     <Card
