@@ -1,0 +1,53 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap");
+:root {
+  --bg: #0b0b0d;
+  --panel: #151518;
+  --raised: #202024;
+  --fg: #f5f5f7;
+  --muted: #a1a1aa;
+  --line: #313136;
+  --accent: #c2f970;
+  --on-accent: #18210e;
+  --tint: #29351e;
+  --link: #c2f970;
+  --error: #ff9899;
+  --warning: #f5b85c;
+  color-scheme: dark;
+  --edge: max(4vw, (100vw - 1500px)/2);
+  --gap: clamp(14px, 1.35vw, 24px);
+  --cols: 6;
+  --top: 74px;
+  --curve: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-theme="light"] {
+  --bg: #f7f7f8;
+  --panel: white;
+  --raised: #ebebee;
+  --fg: #141416;
+  --muted: #606068;
+  --line: #d9d9df;
+  --tint: #e5f8c7;
+  --link: #416b09;
+  --error: #aa2936;
+  --warning: #895300;
+  color-scheme: light;
+}
+@media (max-width: 1100px) {
+  :root {
+    --cols: 5;
+  }
+}
+@media (max-width: 900px) {
+  :root {
+    --cols: 4;
+    --top: 60px;
+  }
+}
+@media (max-width: 600px) {
+  :root {
+    --edge: 14px;
+    --gap: 10px;
+    --cols: 3;
+    --top: 56px;
+  }
+}

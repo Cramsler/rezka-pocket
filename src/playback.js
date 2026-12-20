@@ -54,3 +54,31 @@ export function selectTranslator(translators, saved, fallback) {
       translators.find((t) => normalize(t.title).includes(name)));
   return voice?.id || fallback || translators[0]?.id || 0;
 }
+
+// A title is resumable only on the same voice track and episode.
+export function resumePosition(saved, translator, season, episode) {
+  if (
+    !saved ||
+    saved.translator !== Number(translator) ||
+    saved.season !== season ||
+    saved.episode !== episode ||
+    !Number.isFinite(saved.time) ||
+    saved.time <= 0 ||
+    (saved.duration > 0 && saved.time >= saved.duration - 5)
+  )
+    return null;
+  return saved;
+}
+
+export function positionLabel(seconds) {
+  const total = Math.floor(seconds);
+  const two = (value) => String(value).padStart(2, "0");
+  const minutes = Math.floor(total / 60);
+  return [
+    minutes >= 60 ? Math.floor(minutes / 60) : null,
+    minutes >= 60 ? two(minutes % 60) : minutes,
+    two(total % 60),
+  ]
+    .filter((part) => part !== null)
+    .join(":");
+}
